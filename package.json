@@ -1,0 +1,15 @@
+{
+  "name": "tabiya",
+  "version": "0.1.0",
+  "description": "Joacă șah cu un antrenor: Stockfish analizează fiecare mutare și îți explică ce ai făcut bine sau greșit.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "vendor": "node scripts/vendor.js"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0",
+    "stockfish": "19.0.2"
+  }
+}
