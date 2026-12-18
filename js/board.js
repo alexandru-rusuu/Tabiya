@@ -1,19 +1,20 @@
-// Tabla de șah: randare, click & drag, săgeți, insigne de clasificare.
-import { pieceSVG } from './pieces.js';
+// Tabla: randare, click & drag, animații, săgeți, insigne de clasificare.
 import { CLASS_INFO } from './analysis.js';
 
 const FILES = 'abcdefgh';
+export let PIECE_SET = 'staunty';
+export const setPieceSet = (s) => (PIECE_SET = s);
+export const pieceSrc = (color, type, set = PIECE_SET) => `assets/pieces/${set}/${color}${type.toUpperCase()}.svg`;
+export const pieceImg = (color, type, set) => `<img src="${pieceSrc(color, type, set)}" alt="" draggable="false">`;
 
 export function parseFen(fen) {
   const map = {};
-  const rows = fen.split(' ')[0].split('/');
-  rows.forEach((row, i) => {
+  fen.split(' ')[0].split('/').forEach((row, i) => {
     let f = 0;
     for (const ch of row) {
       if (/\d/.test(ch)) f += Number(ch);
       else {
-        const color = ch === ch.toUpperCase() ? 'w' : 'b';
-        map[FILES[f] + (8 - i)] = { color, type: ch.toLowerCase() };
+        map[FILES[f] + (8 - i)] = { color: ch === ch.toUpperCase() ? 'w' : 'b', type: ch.toLowerCase() };
         f++;
       }
     }
@@ -22,9 +23,7 @@ export function parseFen(fen) {
 }
 
 export class Board {
-  /**
-   * opts.canSelect(sq) -> bool, opts.targets(sq) -> [sq], opts.onMove(from, to)
-   */
+  /** opts: canSelect(sq), targets(sq), onMove(from, to, {dragged}) */
   constructor(el, opts) {
     this.el = el;
     this.opts = opts;
@@ -34,10 +33,11 @@ export class Board {
     this.targetSqs = [];
     this.lastMove = null;
     this.checkSq = null;
-    this.badge = null; // {sq, cls}
+    this.badge = null;
     this.arrows = [];
     this.marks = new Set();
     this.drag = null;
+    this.animate = true;
 
     el.classList.add('board');
     this.grid = document.createElement('div');
@@ -47,8 +47,8 @@ export class Board {
     this.svg.setAttribute('class', 'arrows');
     this.svg.setAttribute('viewBox', '0 0 8 8');
     el.appendChild(this.svg);
-
     this.build();
+
     el.addEventListener('pointerdown', (e) => this.onDown(e));
     window.addEventListener('pointermove', (e) => this.onPointerMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
@@ -59,10 +59,10 @@ export class Board {
     return this.orientation === 'w' ? FILES[c] + (8 - r) : FILES[7 - c] + (r + 1);
   }
 
-  center(sq) {
+  pos(sq) {
     const f = FILES.indexOf(sq[0]);
     const r = Number(sq[1]);
-    return this.orientation === 'w' ? [f + 0.5, 8 - r + 0.5] : [7 - f + 0.5, r - 1 + 0.5];
+    return this.orientation === 'w' ? [f, 8 - r] : [7 - f, r - 1];
   }
 
   build() {
@@ -74,7 +74,6 @@ export class Board {
         const div = document.createElement('div');
         const light = (FILES.indexOf(sq[0]) + Number(sq[1])) % 2 === 1;
         div.className = `sq ${light ? 'light' : 'dark'}`;
-        div.dataset.sq = sq;
         let coords = '';
         if (c === 0) coords += `<span class="coord rank">${sq[1]}</span>`;
         if (r === 7) coords += `<span class="coord file">${sq[0]}</span>`;
@@ -84,6 +83,7 @@ export class Board {
       }
     }
     this.render();
+    this.renderArrows();
   }
 
   setOrientation(color) {
@@ -92,11 +92,35 @@ export class Board {
     this.build();
   }
 
-  setPosition(fen, { lastMove = null, checkSq = null } = {}) {
+  refreshPieces() {
+    for (const div of Object.values(this.cells)) div.querySelector('.pc').dataset.k = '';
+    this.render();
+  }
+
+  /** anim: [{from, to}] piese de animat de la `from` la `to` */
+  setPosition(fen, { lastMove = null, checkSq = null, anim = [] } = {}) {
     this.pieces = parseFen(fen);
     this.lastMove = lastMove;
     this.checkSq = checkSq;
-    this.clearSelection();
+    this.selected = null;
+    this.targetSqs = [];
+    this.render();
+    if (this.animate && anim.length) this.play(anim);
+  }
+
+  play(anim) {
+    for (const { from, to } of anim) {
+      const el = this.cells[to]?.querySelector('.pc');
+      if (!el) continue;
+      const [fx, fy] = this.pos(from);
+      const [tx, ty] = this.pos(to);
+      el.style.zIndex = 5;
+      const a = el.animate(
+        [{ transform: `translate(${(fx - tx) * 100}%, ${(fy - ty) * 100}%)` }, { transform: 'none' }],
+        { duration: 190, easing: 'cubic-bezier(.25,.8,.3,1)' },
+      );
+      a.onfinish = () => (el.style.zIndex = '');
+    }
   }
 
   setBadge(badge) {
@@ -105,7 +129,7 @@ export class Board {
   }
 
   setArrows(arrows) {
-    this.arrows = arrows;
+    this.arrows = arrows || [];
     this.renderArrows();
   }
 
@@ -124,29 +148,30 @@ export class Board {
     for (const [sq, div] of Object.entries(this.cells)) {
       const p = this.pieces[sq];
       const pc = div.querySelector('.pc');
-      const html = p ? pieceSVG(p.color, p.type) : '';
-      if (pc.dataset.k !== (p ? p.color + p.type : '')) {
-        pc.innerHTML = html;
-        pc.dataset.k = p ? p.color + p.type : '';
+      const k = p ? `${p.color}${p.type}${PIECE_SET}` : '';
+      if (pc.dataset.k !== k) {
+        pc.innerHTML = p ? pieceImg(p.color, p.type) : '';
+        pc.dataset.k = k;
       }
-      div.classList.toggle('last', !!this.lastMove && (this.lastMove.from === sq || this.lastMove.to === sq));
-      div.classList.toggle('check', this.checkSq === sq);
-      div.classList.toggle('selected', this.selected === sq);
-      div.classList.toggle('target', this.targetSqs.includes(sq) && !p);
-      div.classList.toggle('target-cap', this.targetSqs.includes(sq) && !!p);
-      div.classList.toggle('mark', this.marks.has(sq));
-      div.classList.toggle('dragging-from', !!this.drag?.ghost && this.drag.from === sq);
-      const old = div.querySelector('.badge');
-      if (old) old.remove();
-      if (this.badge && this.badge.sq === sq) {
+      const cl = div.classList;
+      cl.toggle('last', !!this.lastMove && (this.lastMove.from === sq || this.lastMove.to === sq));
+      cl.toggle('check', this.checkSq === sq);
+      cl.toggle('selected', this.selected === sq);
+      cl.toggle('target', this.targetSqs.includes(sq) && !p);
+      cl.toggle('target-cap', this.targetSqs.includes(sq) && !!p);
+      cl.toggle('mark', this.marks.has(sq));
+      cl.toggle('dragging-from', !!this.drag?.ghost && this.drag.from === sq);
+      div.querySelector('.badge')?.remove();
+      if (this.badge?.sq === sq) {
         const info = CLASS_INFO[this.badge.cls];
-        if (info) {
+        if (info || this.badge.pending) {
           const b = document.createElement('div');
-          b.className = 'badge';
-          b.style.background = info.color;
-          b.title = info.label;
+          b.className = `badge${this.badge.pending ? ' pending' : ''}`;
+          if (info) {
+            b.style.background = info.color;
+            b.title = info.label;
+          }
           b.textContent = this.badge.pending ? '…' : info.icon;
-          if (this.badge.pending) b.classList.add('pending');
           div.appendChild(b);
         }
       }
@@ -154,23 +179,21 @@ export class Board {
   }
 
   renderArrows() {
-    const colors = { best: '#5fbf4a', hint: '#4a90e2', threat: '#e5484d', alt: '#f2a33a' };
+    const colors = { best: '#2fb37a', hint: '#3d8bfd', threat: '#e5383b', alt: '#f0a92e' };
     let defs = '<defs>';
     for (const [k, c] of Object.entries(colors)) {
-      defs += `<marker id="ah-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="${c}"/></marker>`;
+      defs += `<marker id="ah-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.4" markerHeight="2.4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="${c}"/></marker>`;
     }
     defs += '</defs>';
     let body = '';
     for (const a of this.arrows) {
-      const [x1, y1] = this.center(a.from);
-      const [x2, y2] = this.center(a.to);
+      const [x1, y1] = this.pos(a.from).map((v) => v + 0.5);
+      const [x2, y2] = this.pos(a.to).map((v) => v + 0.5);
       const dx = x2 - x1;
       const dy = y2 - y1;
       const len = Math.hypot(dx, dy) || 1;
-      const ex = x2 - (dx / len) * 0.32;
-      const ey = y2 - (dy / len) * 0.32;
-      const c = colors[a.color] || colors.best;
-      body += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${c}" stroke-width="0.17" stroke-linecap="round" opacity="0.85" marker-end="url(#ah-${a.color in colors ? a.color : 'best'})"/>`;
+      const key = a.color in colors ? a.color : 'best';
+      body += `<line x1="${x1}" y1="${y1}" x2="${x2 - (dx / len) * 0.3}" y2="${y2 - (dy / len) * 0.3}" stroke="${colors[key]}" stroke-width="0.17" stroke-linecap="round" opacity="0.85" marker-end="url(#ah-${key})"/>`;
     }
     this.svg.innerHTML = defs + body;
   }
@@ -179,9 +202,7 @@ export class Board {
     const rect = this.grid.getBoundingClientRect();
     if (x < rect.left || y < rect.top || x >= rect.right || y >= rect.bottom) return null;
     const size = rect.width / 8;
-    const c = Math.floor((x - rect.left) / size);
-    const r = Math.floor((y - rect.top) / size);
-    return this.squareAt(r, c);
+    return this.squareAt(Math.floor((y - rect.top) / size), Math.floor((x - rect.left) / size));
   }
 
   select(sq) {
@@ -197,17 +218,14 @@ export class Board {
     if (this.selected && this.targetSqs.includes(sq)) {
       const from = this.selected;
       this.clearSelection();
-      this.opts.onMove(from, sq);
+      this.opts.onMove(from, sq, { dragged: false });
       return;
     }
-    const p = this.pieces[sq];
-    if (p && this.opts.canSelect(sq)) {
+    if (this.pieces[sq] && this.opts.canSelect(sq)) {
       e.preventDefault();
       this.select(sq);
       this.drag = { from: sq, x: e.clientX, y: e.clientY, ghost: null };
-    } else {
-      this.clearSelection();
-    }
+    } else this.clearSelection();
   }
 
   onPointerMove(e) {
@@ -216,10 +234,10 @@ export class Board {
     if (!d.ghost && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) {
       const size = this.grid.getBoundingClientRect().width / 8;
       const g = document.createElement('div');
-      g.className = 'ghost';
+      g.className = 'drag-ghost';
       g.style.width = g.style.height = `${size}px`;
       const p = this.pieces[d.from];
-      g.innerHTML = pieceSVG(p.color, p.type);
+      g.innerHTML = pieceImg(p.color, p.type);
       document.body.appendChild(g);
       d.ghost = g;
       d.size = size;
@@ -235,16 +253,15 @@ export class Board {
     const d = this.drag;
     if (!d) return;
     this.drag = null;
-    if (d.ghost) {
-      d.ghost.remove();
-      const sq = this.squareFromPoint(e.clientX, e.clientY);
-      if (sq && sq !== d.from && this.targetSqs.includes(sq)) {
-        this.clearSelection();
-        this.opts.onMove(d.from, sq);
-        return;
-      }
-      if (sq !== d.from) this.clearSelection();
-      else this.render();
+    if (!d.ghost) return;
+    d.ghost.remove();
+    const sq = this.squareFromPoint(e.clientX, e.clientY);
+    if (sq && sq !== d.from && this.targetSqs.includes(sq)) {
+      this.clearSelection();
+      this.opts.onMove(d.from, sq, { dragged: true });
+      return;
     }
+    if (sq !== d.from) this.clearSelection();
+    else this.render();
   }
 }

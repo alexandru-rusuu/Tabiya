@@ -3,87 +3,96 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tabiya — șah cu antrenor</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
+  <title>Tabiya</title>
+  <meta name="claude:search" content="Tabiya este un joc de șah în browser cu o antrenoare-bufniță care joacă la ratingul ales, de la 250 la 3200. Stockfish analizează fiecare mutare, o notează de la briliantă la gafă și Tabiya explică în română ce ai făcut, ce ai ratat și ce era mai bine. Are teme de tablă, seturi de piese, grafic de evaluare și reîncercarea mutărilor greșite.">
+  <link rel="icon" href="assets/icon.svg">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">♞</span> Tabiya <small>șah cu antrenor</small></div>
-    <div class="top-actions">
-      <button id="btn-new" class="btn">Joc nou</button>
-    </div>
+  <header class="top">
+    <div class="brand"><span class="mark" id="brand-owl"></span><span>Tabiya</span></div>
+    <nav class="top-nav">
+      <button class="btn ghost" id="btn-look" title="Aspect">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.8-.3-.9.3-1.9 1.3-1.9H17a4 4 0 0 0 4-4c0-5-4-10.3-9-10.3Z"/><circle cx="7.5" cy="11" r="1.4"/><circle cx="10.5" cy="7.5" r="1.4"/><circle cx="15" cy="8" r="1.4"/></svg>
+        <span>Aspect</span>
+      </button>
+      <button class="btn accent" id="btn-new">Partidă nouă</button>
+    </nav>
   </header>
 
-  <main class="layout">
-    <section class="board-area">
+  <main class="app">
+    <section class="stage">
       <div class="player" id="player-top"></div>
-      <div class="board-wrap">
-        <div class="evalbar" id="evalbar" title="Evaluare">
-          <div class="evalbar-fill" id="evalbar-fill"></div>
-          <span class="evalbar-text" id="evalbar-text">0.0</span>
-        </div>
-        <div class="board-holder">
-          <div id="board"></div>
-          <div id="promo" class="promo hidden"></div>
-        </div>
+      <div class="board-shell">
+        <div id="board"></div>
+        <div id="promo" class="promo hidden"></div>
       </div>
       <div class="player" id="player-bottom"></div>
+      <div class="meter-card">
+        <div class="meter-row">
+          <span class="meter-label">Evaluare</span>
+          <div class="meter"><div class="meter-fill" id="meter-fill"></div><div class="meter-mid"></div></div>
+          <span class="meter-val" id="meter-val">0.0</span>
+        </div>
+        <svg class="graph" id="graph" aria-label="Graficul evaluării"></svg>
+      </div>
     </section>
 
-    <aside class="panel">
-      <div class="coach-card">
-        <div class="coach-head">
-          <div class="avatar big" id="coach-avatar"></div>
-          <div>
-            <div class="coach-name" id="coach-name">Antrenor</div>
-            <div class="coach-title" id="coach-title"></div>
-          </div>
-          <div class="thinking hidden" id="thinking"><span></span><span></span><span></span></div>
+    <aside class="side">
+      <div class="coach">
+        <div class="coach-portrait" id="coach-portrait"></div>
+        <div class="coach-meta">
+          <div class="coach-name">Tabiya <span class="rating-chip" id="coach-rating">1200</span></div>
+          <div class="coach-tier" id="coach-tier">Jucător de club</div>
+          <div class="coach-status" id="coach-status">Pregătită de joc</div>
         </div>
-        <div class="bubble" id="bubble">
-          <div class="bubble-head hidden" id="bubble-head"></div>
-          <div class="bubble-body" id="bubble-body"></div>
-        </div>
-        <div class="actions" id="actions"></div>
       </div>
 
+      <div class="tabs" role="tablist">
+        <button class="tab sel" data-tab="feed" role="tab">Comentariu</button>
+        <button class="tab" data-tab="sheet" role="tab">Foaie de joc</button>
+      </div>
+      <div class="panel">
+        <div class="feed" id="feed"></div>
+        <div class="sheet hidden" id="sheet"></div>
+      </div>
+
+      <div class="actions" id="actions"></div>
       <div class="tools">
-        <button class="btn small" id="btn-hint" title="Indiciu (H)">💡 Indiciu</button>
-        <button class="btn small" id="btn-undo" title="Ia mutarea înapoi">↶ Înapoi</button>
-        <button class="btn small" id="btn-flip" title="Întoarce tabla (F)">⇅ Întoarce</button>
-        <button class="btn small danger" id="btn-resign">🏳 Abandon</button>
-      </div>
-
-      <div class="moves-card">
-        <div class="moves-head">
-          <span>Mutări</span>
-          <span class="review-nav">
-            <button class="btn tiny" id="nav-prev" title="Mutarea anterioară (←)">◀</button>
-            <button class="btn tiny" id="nav-next" title="Mutarea următoare (→)">▶</button>
-            <button class="btn tiny hidden" id="nav-live">Înapoi la joc</button>
-          </span>
-        </div>
-        <div class="moves" id="moves"></div>
+        <button class="tool" id="btn-hint" title="Indiciu (H)"><svg viewBox="0 0 24 24" class="ico"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg><span>Indiciu</span></button>
+        <button class="tool" id="btn-undo" title="Ia mutarea înapoi"><svg viewBox="0 0 24 24" class="ico"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Înapoi</span></button>
+        <button class="tool" id="btn-flip" title="Întoarce tabla (F)"><svg viewBox="0 0 24 24" class="ico"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg><span>Întoarce</span></button>
+        <button class="tool" id="btn-pgn" title="Copiază PGN"><svg viewBox="0 0 24 24" class="ico"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>PGN</span></button>
+        <button class="tool danger" id="btn-resign" title="Abandonează"><svg viewBox="0 0 24 24" class="ico"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Abandon</span></button>
       </div>
     </aside>
   </main>
 
   <div class="modal hidden" id="setup">
-    <div class="modal-box wide">
-      <h2>Alege-ți antrenorul</h2>
-      <div class="coach-grid" id="coach-grid"></div>
-      <div class="setup-row">
+    <div class="sheet-box setup-box">
+      <div class="setup-hero">
+        <div class="setup-owl" id="setup-owl"></div>
+        <div>
+          <h2>Joacă cu Tabiya</h2>
+          <p class="sub">Alege cât de tare să joace. Explicațiile rămân la fel de detaliate la orice nivel.</p>
+        </div>
+      </div>
+      <div class="rating-pick">
+        <div class="rating-big"><span id="r-value">1200</span><small id="r-tier">Jucător de club</small></div>
+        <input type="range" id="r-slider" min="250" max="3200" step="50" value="1200" aria-label="Ratingul lui Tabiya">
+        <div class="chips" id="r-presets"></div>
+      </div>
+      <div class="setup-grid">
         <div class="field">
-          <label>Joci cu</label>
+          <span class="label">Joci cu</span>
           <div class="seg" id="color-seg">
-            <button data-v="w">Albele</button>
-            <button data-v="r">Aleator</button>
-            <button data-v="b">Negrele</button>
+            <button data-v="w"><img alt="" src="assets/pieces/staunty/wK.svg"> Albele</button>
+            <button data-v="r"><span class="rnd"></span> Aleator</button>
+            <button data-v="b"><img alt="" src="assets/pieces/staunty/bK.svg"> Negrele</button>
           </div>
         </div>
         <div class="field">
-          <label>Analiză Stockfish</label>
+          <span class="label">Analiza Stockfish</span>
           <div class="seg" id="depth-seg">
             <button data-v="11">Rapidă</button>
             <button data-v="14">Normală</button>
@@ -91,33 +100,58 @@
           </div>
         </div>
       </div>
-      <div class="setup-row checks">
-        <label><input type="checkbox" id="opt-pause"> Oprește la greșeli (poți da <i>Reîncearcă</i>)</label>
-        <label><input type="checkbox" id="opt-threats"> Antrenorul îmi spune amenințările lui</label>
-        <label><input type="checkbox" id="opt-sound"> Sunete</label>
+      <div class="checks">
+        <label class="switch"><input type="checkbox" id="opt-pause"><span></span>Oprește-te la greșeli ca să pot reîncerca</label>
+        <label class="switch"><input type="checkbox" id="opt-threats"><span></span>Spune-mi ce amenință Tabiya</label>
       </div>
       <div class="modal-actions">
-        <button class="btn" id="setup-cancel">Renunță</button>
-        <button class="btn primary" id="setup-start">Începe partida</button>
+        <button class="btn ghost" id="setup-cancel">Renunță</button>
+        <button class="btn accent big" id="setup-start">Începe partida</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="look">
+    <div class="sheet-box look-box">
+      <h2>Aspect</h2>
+      <h3>Tabla</h3>
+      <div class="swatches" id="board-themes"></div>
+      <h3>Piesele</h3>
+      <div class="swatches pieces" id="piece-sets"></div>
+      <h3>Afișare</h3>
+      <div class="seg" id="theme-seg">
+        <button data-v="auto">Automat</button>
+        <button data-v="light">Luminos</button>
+        <button data-v="dark">Întunecat</button>
+      </div>
+      <div class="checks">
+        <label class="switch"><input type="checkbox" id="opt-coords"><span></span>Coordonate pe tablă</label>
+        <label class="switch"><input type="checkbox" id="opt-dots"><span></span>Arată mutările legale</label>
+        <label class="switch"><input type="checkbox" id="opt-anim"><span></span>Animații</label>
+        <label class="switch"><input type="checkbox" id="opt-sound"><span></span>Sunete</label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn accent big" id="look-close">Gata</button>
       </div>
     </div>
   </div>
 
   <div class="modal hidden" id="summary">
-    <div class="modal-box" id="summary-box"></div>
+    <div class="sheet-box" id="summary-box"></div>
   </div>
 
+  <div class="toast hidden" id="toast"></div>
+
   <div class="loading" id="loading">
-    <div class="spinner"></div>
-    <p id="loading-text">Se încarcă Stockfish…</p>
+    <div class="loading-owl" id="loading-owl"></div>
+    <p id="loading-text">Tabiya își pregătește tabla…</p>
   </div>
 
   <script>
     if (location.protocol === 'file:') {
       document.getElementById('loading-text').innerHTML =
-        'Aplicația trebuie deschisă printr-un server local (Stockfish nu pornește din fișier).<br>' +
+        'Aplicația trebuie deschisă printr-un server local, pentru că Stockfish nu pornește direct din fișier.<br>' +
         'Rulează <b>start.bat</b> (sau <code>npm start</code>) și intră pe <b>http://localhost:8080</b>.';
-      document.querySelector('.spinner').style.display = 'none';
     }
   </script>
   <script type="module" src="js/main.js"></script>

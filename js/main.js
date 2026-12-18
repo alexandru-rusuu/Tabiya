@@ -1,69 +1,123 @@
-// Tabiya — fluxul jocului: tu muți, Stockfish analizează, antrenorul explică și răspunde.
+// Tabiya — fluxul jocului: tu muți, Stockfish analizează, Tabiya explică și răspunde.
 import { Chess } from '../vendor/chess.js';
 import { Engine } from './engine.js';
-import { Board, parseFen } from './board.js';
-import { pieceSVG } from './pieces.js';
-import { COACHES, avatarSVG } from './coaches.js';
+import { Board, parseFen, pieceImg, pieceSrc, setPieceSet } from './board.js';
 import {
   CLASS_INFO, CLASS_ORDER, BAD, VAL, classify, detectSacrifice, moverWin, whiteWin, formatScore,
   accuracyFromLoss, uciToObj, moveToUci, other, safeMove,
 } from './analysis.js';
-import { explainUserMove, explainCoachMove, explainThreat, hintText } from './explain.js';
+import { flipTurn, findKing } from './chesslib.js';
+import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText } from './explain.js';
 import { bookLookup } from './openings.js';
 import { chooseBotMove } from './bot.js';
+import { owlSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 
 const SF_URL = 'vendor/stockfish/stockfish-19-lite-single.js';
 const START_FEN = new Chess().fen();
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const settings = Object.assign(
-  { coachId: 'vasile', color: 'w', depth: 14, pause: true, threats: true, sound: true },
-  JSON.parse(localStorage.getItem('tabiya.settings') || '{}'),
-);
-const saveSettings = () => localStorage.setItem('tabiya.settings', JSON.stringify(settings));
+const BOARD_THEMES = [
+  ['nuc', 'Nuc'], ['marmura', 'Marmură'], ['ocean', 'Ocean'], ['corai', 'Corai'], ['ardezie', 'Ardezie'],
+  ['lavanda', 'Lavandă'], ['cires', 'Cireș'], ['salvie', 'Salvie'], ['noapte', 'Noapte'],
+];
+const PIECE_SETS = [
+  ['staunty', 'Staunty'], ['cburnett', 'Clasic'], ['merida', 'Merida'], ['maestro', 'Maestro'], ['california', 'California'],
+  ['cardinal', 'Cardinal'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'], ['pixel', 'Pixel'],
+];
+const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3200];
+
+const DEFAULTS = {
+  rating: 1200, color: 'w', depth: 14, pause: true, threats: true, sound: true,
+  board: 'nuc', pieces: 'staunty', theme: 'auto', coords: true, dots: true, anim: true,
+};
+const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('tabiya.settings.v2') || '{}') };
+const saveSettings = () => localStorage.setItem('tabiya.settings.v2', JSON.stringify(settings));
 
 const S = {
   chess: new Chess(),
   userColor: 'w',
-  coach: COACHES[2],
+  rating: 1200,
   history: [],
+  feed: [],
   gen: 0,
   phase: 'idle', // idle | user | analyzing | decide | bot | over
   cache: new Map(),
-  view: null, // index în history când revezi partida (-1 = poziția inițială)
+  view: null,
   hint: 0,
   arrows: [],
   evalScore: { cp: 20 },
-  liveBubble: null,
   liveActions: [],
   started: false,
+  result: null,
+  mood: 'neutral',
 };
 
 let analyzer;
 let botEngine;
 let board;
+let V = voice(1200);
 
-// ---------------------------------------------------------------- pornire
+// ================================================================ pornire
 async function boot() {
+  applyLook();
+  $('loading-owl').innerHTML = owlSVG('think');
+  $('brand-owl').innerHTML = owlSVG('happy');
   board = new Board($('board'), { canSelect, targets, onMove: onBoardMove });
   board.setPosition(START_FEN);
+  applyLook();
   setupUI();
+  setMood('neutral');
+  if (location.protocol === 'file:') return;
   try {
     analyzer = new Engine(SF_URL);
     botEngine = new Engine(SF_URL);
     await Promise.all([analyzer.init(), botEngine.init()]);
   } catch (e) {
     console.error(e);
-    $('loading').querySelector('.spinner').classList.add('hidden');
     $('loading-text').innerHTML = 'Nu am putut porni Stockfish.<br>Deschide aplicația prin serverul local: rulează <b>start.bat</b> (sau <code>npm start</code>) și intră pe <b>http://localhost:8080</b>.';
     return;
   }
   $('loading').classList.add('hidden');
-  openSetup();
+  if (!restoreGame()) openSetup();
 }
 
-// ---------------------------------------------------------------- tabla
+// ================================================================ aspect
+function applyLook() {
+  const root = document.documentElement;
+  root.dataset.board = settings.board;
+  if (settings.theme === 'auto') delete root.dataset.theme;
+  else root.dataset.theme = settings.theme;
+  setPieceSet(settings.pieces);
+  if (!board) return;
+  board.animate = settings.anim;
+  board.el.classList.toggle('no-coords', !settings.coords);
+  board.el.classList.toggle('hide-dots', !settings.dots);
+  board.refreshPieces();
+  document.querySelectorAll('#color-seg img').forEach((img, i) => (img.src = pieceSrc(i === 0 ? 'w' : 'b', 'k')));
+  if (S.started) {
+    renderPlayers();
+    renderSheet();
+  }
+}
+
+function setMood(mood, status) {
+  S.mood = mood;
+  $('coach-portrait').innerHTML = owlSVG(mood);
+  if (status !== undefined) setStatus(status);
+}
+
+function setStatus(text, busy = false) {
+  $('coach-status').innerHTML = busy ? `<span class="dots"><span></span><span></span><span></span></span>${esc(text)}` : esc(text);
+}
+
+function renderCoachCard() {
+  $('coach-rating').textContent = ratingLabel(S.rating);
+  $('coach-tier').textContent = tierName(S.rating);
+}
+
+// ================================================================ tabla
 function canSelect(sq) {
   if (S.phase !== 'user' || S.view !== null) return false;
   const p = S.chess.get(sq);
@@ -74,18 +128,15 @@ function targets(sq) {
   return [...new Set(S.chess.moves({ square: sq, verbose: true }).map((m) => m.to))];
 }
 
-async function onBoardMove(from, to) {
+async function onBoardMove(from, to, { dragged }) {
   const moves = S.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
   if (!moves.length) return;
   let promotion;
   if (moves.some((m) => m.promotion)) {
     promotion = await choosePromotion(S.userColor);
-    if (!promotion) {
-      refreshBoard();
-      return;
-    }
+    if (!promotion) return refreshBoard();
   }
-  userMove({ from, to, promotion });
+  userMove({ from, to, promotion }, !dragged);
 }
 
 function choosePromotion(color) {
@@ -94,7 +145,7 @@ function choosePromotion(color) {
     el.innerHTML = '';
     for (const t of ['q', 'r', 'b', 'n']) {
       const btn = document.createElement('button');
-      btn.innerHTML = pieceSVG(color, t);
+      btn.innerHTML = pieceImg(color, t);
       btn.onclick = (e) => {
         e.stopPropagation();
         el.classList.add('hidden');
@@ -110,39 +161,40 @@ function choosePromotion(color) {
   });
 }
 
-function kingSquare(chess, color) {
-  for (const row of chess.board()) for (const p of row) if (p && p.type === 'k' && p.color === color) return p.square;
-  return null;
+function animFor(move) {
+  if (!move) return [];
+  const a = [{ from: move.from, to: move.to }];
+  const r = move.color === 'w' ? '1' : '8';
+  if (move.flags.includes('k')) a.push({ from: `h${r}`, to: `f${r}` });
+  if (move.flags.includes('q')) a.push({ from: `a${r}`, to: `d${r}` });
+  return a;
 }
 
-function refreshBoard() {
-  let fen;
-  let entry;
-  if (S.view === null) {
-    fen = S.chess.fen();
-    entry = S.history[S.history.length - 1];
-  } else if (S.view === -1) {
-    fen = START_FEN;
-    entry = null;
-  } else {
-    entry = S.history[S.view];
-    fen = entry.fenAfter;
-  }
+function currentView() {
+  if (S.view === null) return { fen: S.chess.fen(), entry: S.history[S.history.length - 1] || null };
+  if (S.view === -1) return { fen: START_FEN, entry: null };
+  const entry = S.history[S.view];
+  return { fen: entry.fenAfter, entry };
+}
+
+function refreshBoard(anim = []) {
+  const { fen, entry } = currentView();
   const tmp = new Chess(fen);
   board.setPosition(fen, {
     lastMove: entry ? { from: entry.from, to: entry.to } : null,
-    checkSq: tmp.inCheck() ? kingSquare(tmp, tmp.turn()) : null,
+    checkSq: tmp.inCheck() ? findKing(tmp, tmp.turn()) : null,
+    anim,
   });
-  if (entry && (entry.cls || entry.pending)) board.setBadge({ sq: entry.to, cls: entry.cls || 'good', pending: !!entry.pending });
-  else board.setBadge(null);
-
+  board.setBadge(entry && (entry.cls || entry.pending) ? { sq: entry.to, cls: entry.cls, pending: !!entry.pending } : null);
   if (S.view === null) board.setArrows(S.arrows);
-  else board.setArrows(entry && entry.by === 'user' && BAD.has(entry.cls) ? bestArrows(entry) : []);
-  if (S.view !== null) board.setMarks([]);
-
-  renderPlayers(fen);
-  renderMoves();
-  renderEval(S.view === null ? S.evalScore : entry?.evalAfter || { cp: 20 });
+  else {
+    board.setArrows(entry && entry.by === 'user' && BAD.has(entry.cls) ? bestArrows(entry) : []);
+    board.setMarks([]);
+  }
+  renderPlayers();
+  renderSheet();
+  renderEval();
+  renderFeedActive();
 }
 
 function bestArrows(entry) {
@@ -154,107 +206,166 @@ function bestArrows(entry) {
   return arrows;
 }
 
-// ---------------------------------------------------------------- jucători, evaluare, mutări
+// ================================================================ jucători, evaluare, grafic
 const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 
-function capturedBy(fen, color) {
-  // piesele adversarului care lipsesc de pe tablă = capturate de `color`
-  const opp = other(color);
-  const count = { p: 0, n: 0, b: 0, r: 0, q: 0 };
-  for (const p of Object.values(parseFen(fen))) if (p.color === opp && p.type !== 'k') count[p.type]++;
-  const out = [];
-  for (const t of ['q', 'r', 'b', 'n', 'p']) for (let i = 0; i < Math.max(0, START_COUNT[t] - count[t]); i++) out.push(t);
-  return out;
-}
-
-function materialSum(fen, color) {
-  return Object.values(parseFen(fen)).filter((p) => p.color === color).reduce((s, p) => s + VAL[p.type], 0);
-}
-
-function renderPlayers(fen) {
+function renderPlayers() {
+  const { fen } = currentView();
+  const pcs = Object.values(parseFen(fen));
   const turn = fen.split(' ')[1];
   const bottom = board.orientation;
   for (const [id, color] of [['player-bottom', bottom], ['player-top', other(bottom)]]) {
+    const opp = other(color);
+    const count = { p: 0, n: 0, b: 0, r: 0, q: 0 };
+    pcs.filter((p) => p.color === opp && p.type !== 'k').forEach((p) => count[p.type]++);
+    const caps = [];
+    for (const t of ['q', 'r', 'b', 'n', 'p']) for (let i = 0; i < Math.max(0, START_COUNT[t] - count[t]); i++) caps.push(t);
+    const mat = (c) => pcs.filter((p) => p.color === c).reduce((s, p) => s + VAL[p.type], 0);
+    const adv = mat(color) - mat(opp);
     const isUser = color === S.userColor;
-    const caps = capturedBy(fen, color);
-    const adv = materialSum(fen, color) - materialSum(fen, other(color));
-    const avatar = isUser
-      ? `<div class="avatar" style="background:#3d434a;display:flex;align-items:center;justify-content:center;font-size:20px">🙂</div>`
-      : `<div class="avatar">${avatarSVG(S.coach.avatar)}</div>`;
-    const name = isUser ? 'Tu' : `${S.coach.name}<span class="prating">(${ratingText(S.coach)})</span>`;
-    $(id).className = `player${turn === color && S.phase !== 'over' ? ' to-move' : ''}`;
-    $(id).innerHTML = `${avatar}<div><div class="pname">${name}</div>
-      <div class="captured">${caps.map((t) => pieceSVG(other(color), t)).join('')}${adv > 0 ? `<span class="adv">+${adv}</span>` : ''}</div></div>
-      <span class="clock-dot"></span>`;
+    const on = S.started && turn === color && ['user', 'bot', 'analyzing'].includes(S.phase) && S.view === null;
+    const el = $(id);
+    el.className = `player${on ? ' on' : ''}`;
+    el.innerHTML = `
+      <div class="pav">${isUser ? `<img src="${pieceSrc(color, 'k')}" alt="" style="width:80%">` : owlSVG(S.mood)}</div>
+      <div>
+        <div class="pname">${isUser ? 'Tu' : 'Tabiya'}<small>${isUser ? (color === 'w' ? 'albele' : 'negrele') : ratingLabel(S.rating)}</small></div>
+        <div class="caps">${caps.map((t) => pieceImg(opp, t)).join('')}${adv > 0 ? `<span class="adv">+${adv}</span>` : ''}</div>
+      </div>
+      <span class="turn">${on ? (isUser ? 'Rândul tău' : 'Se gândește') : S.phase === 'decide' && isUser ? 'Decide' : ''}</span>`;
   }
 }
 
-const ratingText = (c) => (c.rating >= 3000 ? '3000+' : String(c.rating));
-
-function renderEval(score) {
-  const bar = $('evalbar');
+function renderEval() {
+  const { entry } = currentView();
+  const score = S.view === null ? S.evalScore : entry?.evalAfter || { cp: 20 };
   const w = whiteWin(score);
-  const flipped = board.orientation === 'b';
-  bar.classList.toggle('flipped', flipped);
-  $('evalbar-fill').style.height = `${w}%`;
-  const txt = $('evalbar-text');
-  txt.textContent = formatScore(score).replace('+', '').replace('-', '');
-  // textul stă pe partea celui care e mai bine
-  const whiteBetter = w >= 50;
-  txt.classList.toggle('top', whiteBetter === flipped);
-  txt.style.color = whiteBetter ? '#333' : '#ddd';
+  const meter = $('meter-fill').parentElement;
+  meter.classList.toggle('flip', S.userColor === 'b');
+  $('meter-fill').style.width = `${S.userColor === 'w' ? w : 100 - w}%`;
+  $('meter-fill').style.background = S.userColor === 'w' ? '#f4efe6' : '#20292b';
+  meter.style.background = S.userColor === 'w' ? '#20292b' : '#f4efe6';
+  $('meter-val').textContent = formatScore(score, S.userColor);
+  drawGraph();
 }
 
-function renderMoves() {
-  const el = $('moves');
+function drawGraph() {
+  const svg = $('graph');
+  const W = svg.clientWidth || 300;
+  const H = 60;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const pts = [{ i: -1, w: 50 }];
+  S.history.forEach((e, i) => {
+    if (e.evalAfter) pts.push({ i, w: whiteWin(e.evalAfter), e });
+  });
+  const n = Math.max(S.history.length, 24);
+  const X = (i) => ((i + 1) / n) * (W - 8) + 4;
+  const userUp = S.userColor === 'w';
+  const Y = (w) => {
+    const v = userUp ? w : 100 - w;
+    return H - 4 - (v / 100) * (H - 8);
+  };
+  const ink = getComputedStyle(document.body).color;
+  let d = `M${X(-1)} ${H - 4}`;
+  pts.forEach((p) => (d += ` L${X(p.i)} ${Y(p.w)}`));
+  d += ` L${X(pts[pts.length - 1].i)} ${H - 4} Z`;
+  const line = pts.map((p, k) => `${k ? 'L' : 'M'}${X(p.i)} ${Y(p.w)}`).join(' ');
+  const cur = S.view === null ? S.history.length - 1 : S.view;
+  const marks = pts.filter((p) => p.e && ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'].includes(p.e.cls))
+    .map((p) => `<circle cx="${X(p.i)}" cy="${Y(p.w)}" r="${p.e.by === 'user' ? 4.5 : 3}" fill="${CLASS_INFO[p.e.cls].color}" stroke="var(--bg2)" stroke-width="1.5"/>`).join('');
+  svg.innerHTML = `
+    <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="var(--bg3)"/>
+    <path d="${d}" fill="var(--teal)" opacity=".28"/>
+    <path d="${line}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linejoin="round"/>
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="${ink}" stroke-opacity=".18" stroke-dasharray="3 4"/>
+    ${S.history.length ? `<line x1="${X(cur)}" x2="${X(cur)}" y1="2" y2="${H - 2}" stroke="var(--accent)" stroke-width="2"/>` : ''}
+    ${marks}
+    <text x="8" y="13" font-size="10" fill="${ink}" fill-opacity=".55" font-family="Sora">avantajul tău ↑</text>`;
+  svg.onclick = (ev) => {
+    if (!S.history.length) return;
+    const rect = svg.getBoundingClientRect();
+    const x = ((ev.clientX - rect.left) / rect.width) * W;
+    const i = Math.round(((x - 4) / (W - 8)) * n - 1);
+    enterView(Math.max(-1, Math.min(S.history.length - 1, i)));
+  };
+}
+
+// ================================================================ feed (comentariul lui Tabiya)
+let feedId = 0;
+function pushFeed(item) {
+  item.id = ++feedId;
+  S.feed.push(item);
+  renderFeed();
+  return item;
+}
+
+function feedHTML(it) {
+  const info = it.cls ? CLASS_INFO[it.cls] : null;
+  const head = it.kind === 'user' && (info || it.pending)
+    ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analizez…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
+    : '';
+  const cls = ['msg', it.kind === 'coach' ? 'coach-move' : '', it.ply != null ? 'click' : '', it.retracted ? 'retracted' : ''].join(' ');
+  return `<div class="${cls}" data-id="${it.id}"><div class="mav">${owlSVG(it.mood || 'neutral')}</div><div class="mbody">${head}${it.html}</div></div>`;
+}
+
+function renderFeed() {
+  const el = $('feed');
+  el.innerHTML = S.feed.length ? S.feed.map(feedHTML).join('') : '<div class="empty">Comentariile lui Tabiya apar aici.</div>';
+  el.querySelectorAll('.msg.click').forEach((m) => {
+    m.onclick = () => {
+      const it = S.feed.find((x) => x.id === Number(m.dataset.id));
+      if (it?.ply != null && !it.retracted) enterView(it.ply);
+    };
+  });
+  renderFeedActive();
+  if (S.view === null) el.scrollTop = el.scrollHeight;
+}
+
+function renderFeedActive() {
+  const active = S.view;
+  document.querySelectorAll('#feed .msg').forEach((m) => {
+    const it = S.feed.find((x) => x.id === Number(m.dataset.id));
+    m.classList.toggle('active', active !== null && it?.ply === active && !it.retracted);
+  });
+  if (active !== null) document.querySelector('#feed .msg.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+const updateFeed = () => renderFeed();
+
+// ================================================================ foaia de joc
+function renderSheet() {
+  const el = $('sheet');
   if (!S.history.length) {
     el.innerHTML = '<div class="empty">Încă nu s-a mutat nimic.</div>';
     return;
   }
   const active = S.view === null ? S.history.length - 1 : S.view;
-  let html = '';
+  const opening = [...S.history].reverse().map((_, k, arr) => arr.length - k).map((n) => bookLookup(S.history.slice(0, n).map((h) => h.san))).find(Boolean);
+  let rows = '';
   for (let i = 0; i < S.history.length; i += 2) {
-    html += `<div class="no">${i / 2 + 1}.</div>`;
-    for (const j of [i, i + 1]) {
+    const cell = (j) => {
       const e = S.history[j];
-      if (!e) {
-        html += '<div></div>';
-        continue;
-      }
+      if (!e) return '<td></td>';
       const info = e.cls ? CLASS_INFO[e.cls] : null;
-      const icon = e.pending ? '<span class="ci" style="background:#777">…</span>' : info ? `<span class="ci" style="background:${info.color}" title="${info.label}">${info.icon}</span>` : '';
-      html += `<div class="mv${j === active ? ' active' : ''}" data-i="${j}">${icon}<span>${e.san}</span></div>`;
-    }
+      const ci = e.pending ? '<span class="ci" style="background:#6b7c80">…</span>' : info ? `<span class="ci" style="background:${info.color}" title="${info.label}">${info.icon}</span>` : '<span class="ci"></span>';
+      return `<td><div class="mv${j === active ? ' active' : ''}" data-i="${j}">${ci}${esc(e.san)}</div></td>`;
+    };
+    rows += `<tr><td class="no">${i / 2 + 1}.</td>${cell(i)}${cell(i + 1)}</tr>`;
   }
-  el.innerHTML = html;
+  el.innerHTML = `${opening ? `<div class="opening">${esc(opening)}</div>` : ''}<table>${rows}</table>`;
   el.querySelectorAll('.mv').forEach((d) => (d.onclick = () => enterView(Number(d.dataset.i))));
-  const act = el.querySelector('.mv.active');
-  if (act && S.view === null) act.scrollIntoView({ block: 'nearest' });
 }
 
-// ---------------------------------------------------------------- balonul antrenorului
-function bubbleHead(entry, color) {
-  if (!entry?.cls) return null;
-  return { cls: entry.cls, ev: entry.evalAfter ? formatScore(entry.evalAfter, color) : '' };
+// ================================================================ acțiuni
+function setActions(list) {
+  S.liveActions = list;
+  renderActions();
 }
 
-function setBubble(b, live = true) {
-  if (live) S.liveBubble = b;
-  if (live && S.view !== null) return;
-  const head = $('bubble-head');
-  if (b.head) {
-    const info = CLASS_INFO[b.head.cls];
-    head.innerHTML = `<span class="ico" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span><span class="ev">${b.head.ev || ''}</span>`;
-    head.classList.remove('hidden');
-  } else head.classList.add('hidden');
-  $('bubble-body').innerHTML = b.body;
-}
-
-function setActions(list, live = true) {
-  if (live) S.liveActions = list;
-  if (live && S.view !== null) return;
+function renderActions() {
   const el = $('actions');
   el.innerHTML = '';
+  const list = S.view !== null ? [{ label: 'Înapoi la joc', cls: 'accent', on: exitView }] : S.liveActions;
   for (const a of list) {
     const btn = document.createElement('button');
     btn.className = `btn ${a.cls || ''}`;
@@ -264,69 +375,86 @@ function setActions(list, live = true) {
   }
 }
 
-function setThinking(on) {
-  $('thinking').classList.toggle('hidden', !on);
-}
-
-function showEntryBubble(entry, live = true) {
-  setBubble({ head: entry.by === 'user' ? bubbleHead(entry, S.userColor) : null, body: entry.explanation || '' }, live);
-}
-
-function renderCoach() {
-  $('coach-avatar').innerHTML = avatarSVG(S.coach.avatar);
-  $('coach-name').textContent = `${S.coach.name} (${ratingText(S.coach)})`;
-  $('coach-title').textContent = S.coach.title;
-}
-
-function updateButtons() {
+function updateTools() {
   const userMoves = S.history.some((e) => e.by === 'user');
   $('btn-hint').disabled = !(S.phase === 'user' && S.view === null);
   $('btn-undo').disabled = !(userMoves && ['user', 'decide', 'over'].includes(S.phase));
-  $('btn-resign').disabled = !S.started || S.phase === 'over' || S.phase === 'idle';
-  $('nav-live').classList.toggle('hidden', S.view === null);
+  $('btn-resign').disabled = !S.started || ['over', 'idle'].includes(S.phase);
+  $('btn-pgn').disabled = !S.history.length;
 }
 
-// ---------------------------------------------------------------- sunet
+// ================================================================ sunet
 let actx;
-function sound(move) {
+function tone(type) {
   if (!settings.sound) return;
   try {
     actx = actx || new AudioContext();
-    const o = actx.createOscillator();
-    const g = actx.createGain();
-    o.type = 'triangle';
-    o.frequency.value = move.captured ? 300 : 520;
-    g.gain.setValueAtTime(0.12, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.12);
-    o.connect(g).connect(actx.destination);
-    o.start();
-    o.stop(actx.currentTime + 0.13);
+    const t = actx.currentTime;
+    const click = (freq, dur, vol) => {
+      const len = Math.floor(actx.sampleRate * dur);
+      const buf = actx.createBuffer(1, len, actx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+      const src = actx.createBufferSource();
+      src.buffer = buf;
+      const f = actx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = freq;
+      f.Q.value = 1.2;
+      const g = actx.createGain();
+      g.gain.value = vol;
+      src.connect(f).connect(g).connect(actx.destination);
+      src.start(t);
+    };
+    const note = (freq, at, dur, vol = 0.08) => {
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, t + at);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      o.connect(g).connect(actx.destination);
+      o.start(t + at);
+      o.stop(t + at + dur + 0.02);
+    };
+    if (type === 'move') click(1700, 0.05, 0.9);
+    else if (type === 'capture') { click(900, 0.09, 1.3); note(140, 0, 0.12, 0.12); }
+    else if (type === 'check') { click(1500, 0.05, 0.8); note(660, 0.02, 0.12); note(880, 0.1, 0.16); }
+    else if (type === 'great') { note(784, 0, 0.18); note(988, 0.08, 0.18); note(1319, 0.16, 0.3); }
+    else if (type === 'bad') { note(330, 0, 0.18, 0.06); note(262, 0.12, 0.3, 0.06); }
+    else if (type === 'end') { note(523, 0, 0.3); note(659, 0.12, 0.3); note(784, 0.24, 0.5); }
   } catch {
     /* fără sunet */
   }
 }
+const moveSound = (m) => tone(m.san.includes('+') || m.san.includes('#') ? 'check' : m.captured ? 'capture' : 'move');
 
-// ---------------------------------------------------------------- partida
+// ================================================================ partida
 function startGame() {
   S.gen++;
   analyzer.cancelAll();
   botEngine.cancelAll();
-  S.coach = COACHES.find((c) => c.id === settings.coachId) || COACHES[2];
+  S.rating = settings.rating;
+  V = voice(S.rating);
   S.userColor = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   S.chess = new Chess();
   S.history = [];
+  S.feed = [];
   S.cache.clear();
   S.view = null;
   S.arrows = [];
   S.evalScore = { cp: 20 };
   S.started = true;
+  S.result = null;
   S.phase = 'idle';
   board.setOrientation(S.userColor);
   board.setMarks([]);
-  renderCoach();
-  setBubble({ body: `<p>${S.coach.intro}</p><p class="muted">Joci cu ${S.userColor === 'w' ? 'albele' : 'negrele'}. După fiecare mutare îți spun cât de bună a fost și de ce.</p>` });
+  renderCoachCard();
+  setMood('happy', 'Pregătită de joc');
+  pushFeed({ kind: 'note', mood: 'happy', html: `<p>${V.say('intro')}</p><p class="muted">Joci cu ${S.userColor === 'w' ? 'albele' : 'negrele'} contra lui Tabiya (${ratingLabel(S.rating)}, ${tierName(S.rating).toLowerCase()}).</p>` });
   setActions([]);
   refreshBoard();
+  saveGame();
   if (S.userColor === 'b') botTurn();
   else userTurn();
 }
@@ -346,13 +474,20 @@ function userTurn() {
   if (gameOverCheck()) return;
   S.phase = 'user';
   S.hint = 0;
-  setThinking(false);
-  updateButtons();
-  refreshBoard();
+  setStatus('E rândul tău');
+  updateTools();
+  renderPlayers();
   preAnalysis(S.chess.fen());
 }
 
-async function userMove(mv) {
+function ctxFor(idx, color) {
+  return {
+    lastMove: idx > 0 ? S.history[idx - 1].move : null,
+    myPrevMoves: S.history.slice(0, idx).filter((e) => e.color === color).map((e) => e.move),
+  };
+}
+
+async function userMove(mv, animate) {
   const gen = S.gen;
   const fenBefore = S.chess.fen();
   const legalCount = S.chess.moves().length;
@@ -361,23 +496,28 @@ async function userMove(mv) {
   S.phase = 'analyzing';
   S.arrows = [];
   board.setMarks([]);
+  const idx = S.history.length;
   const entry = {
     by: 'user', color: move.color, san: move.san, uci: moveToUci(move), from: move.from, to: move.to,
-    fenBefore, fenAfter: S.chess.fen(), move, pending: true,
+    fenBefore, fenAfter: S.chess.fen(), move: { ...move }, pending: true,
   };
   S.history.push(entry);
-  sound(move);
-  refreshBoard();
-  updateButtons();
-  setBubble({ body: '<p class="muted">Mă uit la mutarea ta…</p>' });
+  moveSound(move);
+  const item = pushFeed({ kind: 'user', ply: idx, san: move.san, html: '', pending: true, mood: 'think' });
+  refreshBoard(animate ? animFor(move) : []);
+  updateTools();
   setActions([]);
-  setThinking(true);
+  setMood('think');
+  setStatus('Analizează mutarea ta', true);
 
+  const prevCoach = idx >= 1 && S.history[idx - 1].by === 'coach' ? S.history[idx - 1] : null;
+  if (prevCoach?.threatPromise) await prevCoach.threatPromise;
   const pre = await preAnalysis(fenBefore);
   if (gen !== S.gen) return;
 
   let postScore;
   let postLine = null;
+  let newThreat = null;
   if (S.chess.isCheckmate()) postScore = { mate: move.color === 'w' ? 1 : -1 };
   else if (S.chess.isDraw()) postScore = { cp: 0 };
   else {
@@ -385,50 +525,68 @@ async function userMove(mv) {
     if (gen !== S.gen) return;
     postLine = post?.lines[0] || null;
     postScore = postLine ? postLine.score : pre?.lines[0]?.score || { cp: 0 };
+    if (!S.chess.inCheck()) {
+      const flipped = flipTurn(entry.fenAfter);
+      const t = await analyzer.analyze(flipped, { depth: 9, multipv: 1, movetime: 1500 });
+      if (gen !== S.gen) return;
+      if (t?.lines[0]) newThreat = { fen: flipped, line: t.lines[0] };
+    }
   }
 
-  const idx = S.history.length - 1;
-  const lastMove = idx >= 1 ? S.history[idx - 1].move : null;
-  if (pre && pre.lines.length) {
+  const ctx = ctxFor(idx, move.color);
+  if (pre?.lines.length) {
     const bookName = bookLookup(S.history.map((h) => h.san));
     const prevUser = idx >= 2 ? S.history[idx - 2] : null;
     const prevWin = prevUser?.evalAfter ? moverWin(move.color, prevUser.evalAfter) : null;
-    const isRecapture = !!(lastMove && lastMove.captured && move.captured && lastMove.to === move.to);
+    const isRecapture = !!(ctx.lastMove?.captured && move.captured && ctx.lastMove.to === move.to);
     const sacrifice = detectSacrifice(fenBefore, mv, postLine);
     const r = classify({ color: move.color, uci: entry.uci, pre, postScore, isBook: !!bookName, sacrifice, prevWin, legalCount, isRecapture });
     classifyCoachMove(idx - 1, pre);
     Object.assign(entry, { cls: r.cls, loss: r.loss, pre, postLine, evalAfter: postScore });
-    entry.explanation = explainUserMove({
-      cls: r.cls, move, fenBefore, fenAfter: entry.fenAfter, pre, postLine, postScore, color: move.color,
-      lastMove, bookName, coach: S.coach, second: pre.lines[1],
+    const ex = explainUserMove({
+      cls: r.cls, move, fenBefore, fenAfter: entry.fenAfter, pre, postLine, postScore, color: move.color, ctx, bookName,
+      voice: V, second: pre.lines[1], threatBefore: prevCoach?.threat || null, newThreat,
+      repetition: S.chess.isThreefoldRepetition(),
+      prevCoach: prevCoach && r.cls === 'miss' ? { san: prevCoach.san, negText: negativeText(prevCoach.fenBefore, prevCoach.move, ctxFor(idx - 1, prevCoach.color)) } : null,
     });
+    entry.explanation = ex.html;
+    entry.mood = ex.mood;
   } else {
-    Object.assign(entry, { cls: null, pre, postLine, evalAfter: postScore, explanation: `<p>Ai jucat <b>${move.san}</b>.</p>` });
+    Object.assign(entry, { cls: null, pre, postLine, evalAfter: postScore, explanation: `<p>Ai jucat <b>${esc(move.san)}</b>.</p>`, mood: 'neutral' });
   }
   entry.pending = false;
   S.evalScore = postScore;
-  setThinking(false);
+  Object.assign(item, { pending: false, cls: entry.cls, html: entry.explanation, mood: entry.mood, ev: formatScore(postScore, S.userColor) });
+  updateFeed(item);
+  setMood(entry.mood);
+  if (['brilliant', 'great'].includes(entry.cls)) tone('great');
+  else if (['blunder', 'mistake', 'miss'].includes(entry.cls)) tone('bad');
   if (S.view !== null) S.view = null;
-  showEntryBubble(entry);
   refreshBoard();
+  saveGame();
   if (gameOverCheck()) return;
 
-  if (BAD.has(entry.cls) && settings.pause) {
-    S.phase = 'decide';
-    updateButtons();
-    setActions([
-      { label: '↺ Reîncearcă', cls: 'retry', on: retry },
-      { label: 'Arată cea mai bună', on: () => toggleBest(entry) },
-      { label: 'Continuă ▶', cls: 'primary', on: () => { S.arrows = []; setActions([]); botTurn(); } },
-    ]);
-  } else {
-    await sleep(450);
+  if (BAD.has(entry.cls) && settings.pause) pauseOnMistake(entry);
+  else {
+    await sleep(380);
     if (gen !== S.gen) return;
     botTurn();
   }
 }
 
-/** Clasifică mutarea antrenorului abia după ce jucătorul a mutat (ca să nu-i dăm de gol greșelile). */
+function pauseOnMistake(entry) {
+  S.phase = 'decide';
+  setStatus('Te așteaptă');
+  updateTools();
+  renderPlayers();
+  setActions([
+    { label: 'Reîncearcă', cls: 'warn', on: retry },
+    { label: 'Arată mutarea bună', on: () => toggleBest(entry) },
+    { label: 'Continuă', cls: 'accent', on: () => { S.arrows = []; setActions([]); botTurn(); } },
+  ]);
+}
+
+/** Mutarea lui Tabiya se notează abia după ce ai mutat, ca să nu-ți dea de gol greșelile ei. */
 function classifyCoachMove(idx, preNext) {
   const e = S.history[idx];
   if (!e || e.by !== 'coach' || !preNext?.lines.length) return;
@@ -458,8 +616,16 @@ function retry() {
   S.chess.undo();
   S.arrows = [];
   S.evalScore = e.pre?.lines[0]?.score || S.evalScore;
+  const it = [...S.feed].reverse().find((x) => x.ply === S.history.length && x.kind === 'user');
+  if (it) {
+    it.retracted = true;
+    it.ply = null;
+  }
   setActions([]);
-  setBubble({ body: `<p>Bine, mai încearcă! ${e.san} nu era cea mai bună.</p><p class="muted">Întreabă-te: ce amenință adversarul? Ce piese sunt neapărate? Există un șah, o captură sau un atac?</p>` });
+  pushFeed({ kind: 'note', mood: 'neutral', html: `<p>Bine, încearcă altceva în loc de <b>${esc(e.san)}</b>.</p><p class="muted">Verifică în ordine: ce amenință adversarul? Ce piese ale tale sunt neapărate? Ai vreun șah, vreo captură sau vreun atac?</p>` });
+  setMood('neutral');
+  refreshBoard([{ from: e.to, to: e.from }]);
+  saveGame();
   userTurn();
 }
 
@@ -468,61 +634,61 @@ async function botTurn() {
   const gen = S.gen;
   S.phase = 'bot';
   S.view = null;
-  updateButtons();
-  setThinking(true);
+  updateTools();
+  renderActions();
+  setMood('think');
+  setStatus('Se gândește', true);
+  renderPlayers();
   const fen = S.chess.fen();
   const t0 = performance.now();
-  const p = S.coach.bot;
-  const res = await botEngine.analyze(fen, { depth: p.depth, multipv: p.multipv, movetime: 6000 });
+  const params = botParams(S.rating);
+  const res = await botEngine.analyze(fen, { depth: params.depth, multipv: params.multipv, movetime: 6000 });
   if (gen !== S.gen) return;
-  const uci = chooseBotMove(res, fen, p);
-  const wait = 450 + Math.random() * 700 - (performance.now() - t0);
+  const uci = chooseBotMove(res, fen, params);
+  const wait = 350 + Math.random() * 650 - (performance.now() - t0);
   if (wait > 0) await sleep(wait);
   if (gen !== S.gen || !uci) return;
 
-  const lastMove = S.history[S.history.length - 1]?.move || null;
+  const idx = S.history.length;
   const move = safeMove(S.chess, uciToObj(uci));
   if (!move) {
-    console.error('Mutare invalidă de la bot', uci);
+    console.error('Mutare invalidă', uci);
     return;
   }
   const entry = {
     by: 'coach', color: move.color, san: move.san, uci, from: move.from, to: move.to,
-    fenBefore: fen, fenAfter: S.chess.fen(), move,
+    fenBefore: fen, fenAfter: S.chess.fen(), move: { ...move },
   };
-  const prevEntry = S.history[S.history.length - 1];
   S.history.push(entry);
-  entry.explanation = explainCoachMove({ fenBefore: fen, move, lastMove, bookName: bookLookup(S.history.map((h) => h.san)) });
-  sound(move);
+  const ex = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.map((h) => h.san)) });
+  entry.explanation = ex.html;
+  const item = pushFeed({ kind: 'coach', ply: idx, san: move.san, html: ex.html, mood: ex.mood });
+  moveSound(move);
   S.arrows = [];
-  setThinking(false);
-  // Păstrăm în balon și feedback-ul pentru mutarea ta, apoi răspunsul meu.
-  const userPart = prevEntry?.by === 'user' && prevEntry.explanation ? `${prevEntry.explanation}<div class="sep"></div>` : '';
-  const head = prevEntry?.by === 'user' ? bubbleHead(prevEntry, S.userColor) : null;
-  setBubble({ head, body: userPart + entry.explanation });
-  setActions([]);
-  refreshBoard();
+  setMood(ex.mood);
+  refreshBoard(animFor(move));
   if (gameOverCheck()) return;
 
-  // Amenințarea: ce aș juca dacă aș muta din nou? (pornită înaintea analizei pentru jucător)
-  let threatP = null;
-  let flipped = null;
-  if (settings.threats && !S.chess.inCheck()) {
-    const parts = entry.fenAfter.split(' ');
-    parts[1] = other(parts[1]);
-    parts[3] = '-';
-    flipped = parts.join(' ');
-    threatP = analyzer.analyze(flipped, { depth: 10, multipv: 1, movetime: 2000 });
+  // Amenințarea: ce aș juca dacă aș muta din nou? (pusă în coadă înaintea analizei pentru tine)
+  if (!S.chess.inCheck()) {
+    const flipped = flipTurn(entry.fenAfter);
+    entry.threatPromise = analyzer.analyze(flipped, { depth: 10, multipv: 1, movetime: 2000 }).then((t) => {
+      delete entry.threatPromise;
+      if (gen !== S.gen || !t?.lines[0]) return;
+      entry.threat = { fen: flipped, line: t.lines[0] };
+      const info = settings.threats ? threatInfo(flipped, t.lines[0], move.color) : null;
+      if (info) {
+        const again = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.slice(0, idx + 1).map((h) => h.san)), threat: info });
+        entry.explanation = again.html;
+        Object.assign(item, { html: again.html, mood: 'smug' });
+        updateFeed(item);
+        if (S.history[S.history.length - 1] === entry) setMood('smug');
+      }
+      saveGame();
+    });
   }
+  saveGame();
   userTurn();
-  if (threatP) {
-    const t = await threatP;
-    if (gen !== S.gen || !t?.lines[0]) return;
-    const txt = explainThreat(flipped, t.lines[0], move.color);
-    if (!txt) return;
-    entry.explanation += txt;
-    if (S.history[S.history.length - 1] === entry && S.phase === 'user') setBubble({ head, body: userPart + entry.explanation });
-  }
 }
 
 function gameOverCheck() {
@@ -547,71 +713,75 @@ function gameOverCheck() {
 function endGame(result, reason) {
   if (S.phase === 'over') return;
   S.phase = 'over';
-  setThinking(false);
-  updateButtons();
-  refreshBoard();
-  const msg = result === 'win' ? S.coach.lose : result === 'lose' ? S.coach.win : S.coach.draw;
-  const cur = S.liveBubble?.body || '';
-  setBubble({ head: S.liveBubble?.head || null, body: `${cur}<p><b>${reason}.</b> ${msg}</p>` });
+  S.result = { result, reason };
+  updateTools();
+  const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
+  setMood(mood, 'Partidă încheiată');
+  pushFeed({ kind: 'note', mood, html: `<p><b>${esc(reason)}.</b> ${V.end(result)}</p>` });
   setActions([
-    { label: 'Rezumat', on: () => showSummary(result, reason, msg) },
-    { label: 'Joc nou', cls: 'primary', on: openSetup },
+    { label: 'Rezumatul partidei', on: showSummary },
+    { label: 'Partidă nouă', cls: 'accent', on: openSetup },
   ]);
-  setTimeout(() => showSummary(result, reason, msg), 700);
+  refreshBoard();
+  tone('end');
+  localStorage.removeItem('tabiya.game.v2');
+  setTimeout(showSummary, 900);
 }
 
 function stats(by) {
   const list = S.history.filter((e) => e.by === by && e.cls);
   const counts = {};
   for (const e of list) counts[e.cls] = (counts[e.cls] || 0) + 1;
-  const withLoss = list.map((e) => (e.cls === 'book' ? 0 : e.loss)).filter((l) => typeof l === 'number');
-  const acc = withLoss.length ? withLoss.reduce((s, l) => s + accuracyFromLoss(l), 0) / withLoss.length : null;
+  const losses = list.map((e) => (e.cls === 'book' ? 0 : e.loss)).filter((l) => typeof l === 'number');
+  const acc = losses.length ? losses.reduce((s, l) => s + accuracyFromLoss(l), 0) / losses.length : null;
   return { counts, acc };
 }
 
-function showSummary(result, reason, msg) {
+function showSummary() {
+  if (!S.result) return;
+  const { result, reason } = S.result;
   const you = stats('user');
   const coach = stats('coach');
-  const title = result === 'win' ? '🏆 Ai câștigat!' : result === 'lose' ? 'Ai pierdut' : '½ Remiză';
-  const rows = CLASS_ORDER.map((k) => {
+  const title = result === 'win' ? 'Ai câștigat!' : result === 'lose' ? 'Tabiya a câștigat' : 'Remiză';
+  const fmt = (a) => (a === null ? '–' : `${a.toFixed(1)}%`);
+  const rows = CLASS_ORDER.filter((k) => you.counts[k] || coach.counts[k]).map((k) => {
     const info = CLASS_INFO[k];
-    return `<tr><td><span class="ci" style="display:inline-flex;width:20px;height:20px;border-radius:50%;background:${info.color};color:#fff;font-size:10px;font-weight:800;align-items:center;justify-content:center;margin-right:8px">${info.icon}</span>${info.label}</td>
-      <td class="n">${you.counts[k] || 0}</td><td class="n">${coach.counts[k] || 0}</td></tr>`;
+    return `<div class="cls-row"><span class="ci" style="background:${info.color}">${info.icon}</span><span>${info.label}</span><span class="n">${you.counts[k] || 0}</span><span class="n">${coach.counts[k] || 0}</span></div>`;
   }).join('');
-  const fmtAcc = (a) => (a === null ? '–' : `${a.toFixed(1)}%`);
+  const moments = S.history.map((e, i) => ({ e, i })).filter(({ e }) => e.by === 'user' && BAD.has(e.cls)).sort((a, b) => b.e.loss - a.e.loss).slice(0, 3);
+  const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
   $('summary-box').innerHTML = `
-    <p class="summary-result">${title}</p>
-    <div class="muted" style="color:var(--muted)">${reason} · ${S.coach.name} (${ratingText(S.coach)})</div>
-    <div class="summary-coach"><div class="avatar">${avatarSVG(S.coach.avatar)}</div><div class="bubble">${msg}</div></div>
+    <div class="sum-head"><div class="setup-owl">${owlSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
+    <div class="sum-quote">${V.end(result)}</div>
     <div class="acc-row">
-      <div class="acc"><div class="v">${fmtAcc(you.acc)}</div><div class="l">Precizia ta</div></div>
-      <div class="acc"><div class="v">${fmtAcc(coach.acc)}</div><div class="l">Precizia lui ${S.coach.name}</div></div>
+      <div class="acc me"><div class="v">${fmt(you.acc)}</div><div class="l">Precizia ta</div></div>
+      <div class="acc"><div class="v">${fmt(coach.acc)}</div><div class="l">Precizia lui Tabiya</div></div>
     </div>
-    <table class="cls-table"><tr><td></td><td class="n">Tu</td><td class="n">${S.coach.name}</td></tr>${rows}</table>
+    <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">Tu</span><span class="n">Tabiya</span></div>${rows}</div>
+    ${moments.length ? `<div class="moments"><h3>Momente de revăzut</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:#fff;font:800 10px Sora">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
     <div class="modal-actions">
+      <button class="btn ghost" id="sum-pgn">Copiază PGN</button>
       <button class="btn" id="sum-review">Revezi partida</button>
       <button class="btn" id="sum-rematch">Revanșă</button>
-      <button class="btn primary" id="sum-new">Joc nou</button>
+      <button class="btn accent" id="sum-new">Partidă nouă</button>
     </div>`;
   $('summary').classList.remove('hidden');
-  $('sum-review').onclick = () => $('summary').classList.add('hidden');
-  $('sum-rematch').onclick = () => {
-    $('summary').classList.add('hidden');
-    startGame();
-  };
-  $('sum-new').onclick = () => {
-    $('summary').classList.add('hidden');
-    openSetup();
-  };
+  const close = () => $('summary').classList.add('hidden');
+  $('summary-box').querySelectorAll('.moment').forEach((b) => (b.onclick = () => { close(); enterView(Number(b.dataset.i)); }));
+  $('sum-pgn').onclick = copyPGN;
+  $('sum-review').onclick = close;
+  $('sum-rematch').onclick = () => { close(); startGame(); };
+  $('sum-new').onclick = () => { close(); openSetup(); };
 }
 
-// ---------------------------------------------------------------- acțiuni
+// ================================================================ unelte
 function takeback() {
   if (S.phase === 'decide') return retry();
   if (!['user', 'over'].includes(S.phase)) return;
   if (!S.history.some((e) => e.by === 'user')) return;
   S.gen++;
   analyzer.cancelAll();
+  botEngine.cancelAll();
   S.cache.clear();
   $('summary').classList.add('hidden');
   while (S.history.length) {
@@ -619,12 +789,24 @@ function takeback() {
     S.chess.undo();
     if (e.by === 'user') break;
   }
+  const n = S.history.length;
+  S.feed.forEach((it) => {
+    if (it.ply != null && it.ply >= n) {
+      it.retracted = true;
+      it.ply = null;
+    }
+  });
+  S.feed = S.feed.filter((it) => !(it.retracted && it.kind === 'coach'));
   S.view = null;
   S.arrows = [];
+  S.result = null;
   const last = [...S.history].reverse().find((e) => e.evalAfter);
   S.evalScore = last?.evalAfter || { cp: 20 };
+  pushFeed({ kind: 'note', mood: 'neutral', html: '<p>Am luat mutarea înapoi. E rândul tău, gândește-te bine!</p>' });
   setActions([]);
-  setBubble({ body: '<p>Am luat mutarea înapoi. E rândul tău — gândește-te bine!</p>' });
+  setMood('neutral');
+  refreshBoard();
+  saveGame();
   userTurn();
 }
 
@@ -632,128 +814,255 @@ async function hint() {
   if (S.phase !== 'user' || S.view !== null) return;
   const gen = S.gen;
   const fen = S.chess.fen();
-  setThinking(true);
+  setStatus('Caută un indiciu', true);
   const pre = await preAnalysis(fen);
-  setThinking(false);
+  setStatus('E rândul tău');
   if (gen !== S.gen || S.chess.fen() !== fen || !pre?.lines.length) return;
   S.hint = Math.min(2, S.hint + 1);
   const line = pre.lines[0];
-  if (S.hint === 1) {
-    board.setMarks([line.move.slice(0, 2)]);
-  } else {
+  if (S.hint === 1) board.setMarks([line.move.slice(0, 2)]);
+  else {
     board.setMarks([]);
     S.arrows = [{ from: line.move.slice(0, 2), to: line.move.slice(2, 4), color: 'hint' }];
     board.setArrows(S.arrows);
   }
-  setBubble({ body: hintText(fen, line, S.hint, S.history[S.history.length - 1]?.move) + (S.hint === 1 ? '<p class="muted">Apasă din nou pe Indiciu ca să vezi mutarea.</p>' : '') });
+  const ctx = ctxFor(S.history.length, S.userColor);
+  pushFeed({ kind: 'note', mood: 'think', html: hintText(fen, line, S.hint, ctx) + (S.hint === 1 ? '<p class="muted">Mai apasă o dată pe Indiciu ca să vezi mutarea.</p>' : '') });
 }
 
 function enterView(i) {
   if (!S.history.length) return;
-  if (i >= S.history.length - 1) return exitView();
-  S.view = Math.max(-1, i);
-  const e = S.view >= 0 ? S.history[S.view] : null;
-  if (e) {
-    showEntryBubble(e, false);
-    if (e.by === 'coach' && e.cls) {
-      const info = CLASS_INFO[e.cls];
-      $('bubble-body').innerHTML = `<p class="muted">Mutarea mea a fost: <b style="color:${info.color}">${info.label}</b>.</p>${e.explanation}`;
-    }
-  } else setBubble({ body: '<p class="muted">Poziția inițială.</p>' }, false);
-  setActions([], false);
-  updateButtons();
-  refreshBoard();
+  if (i >= S.history.length - 1 && S.view === null) return;
+  const prev = S.view === null ? S.history.length - 1 : S.view;
+  S.view = Math.max(-1, Math.min(S.history.length - 1, i));
+  const anim = S.view === prev + 1 && S.history[S.view] ? animFor(S.history[S.view].move) : [];
+  updateTools();
+  renderActions();
+  refreshBoard(anim);
 }
 
 function exitView() {
+  const prev = S.view;
   S.view = null;
-  if (S.liveBubble) setBubble(S.liveBubble);
-  setActions(S.liveActions);
-  updateButtons();
-  refreshBoard();
+  updateTools();
+  renderActions();
+  const lastI = S.history.length - 1;
+  refreshBoard(prev === lastI - 1 ? animFor(S.history[lastI]?.move) : []);
+  $('feed').scrollTop = $('feed').scrollHeight;
 }
 
 function navStep(d) {
+  if (!S.history.length) return;
   const cur = S.view === null ? S.history.length - 1 : S.view;
   const next = cur + d;
   if (next < -1) return;
-  if (next >= S.history.length - 1) exitView();
-  else enterView(next);
+  if (next >= S.history.length - 1) {
+    if (S.view !== null) exitView();
+  } else enterView(next);
 }
 
-// ---------------------------------------------------------------- setări
-function openSetup() {
-  const grid = $('coach-grid');
-  grid.innerHTML = '';
-  for (const c of COACHES) {
-    const b = document.createElement('button');
-    b.className = `coach-opt${c.id === settings.coachId ? ' sel' : ''}`;
-    b.innerHTML = `<div class="avatar">${avatarSVG(c.avatar)}</div><div><b>${c.name}</b><span class="r">${ratingText(c)}</span><div class="t">${c.title}</div></div>`;
-    b.onclick = () => {
-      settings.coachId = c.id;
-      grid.querySelectorAll('.coach-opt').forEach((x) => x.classList.remove('sel'));
-      b.classList.add('sel');
-    };
-    b.ondblclick = () => $('setup-start').click();
-    grid.appendChild(b);
+function buildPGN() {
+  const c = new Chess();
+  const res = S.result ? (S.result.result === 'draw' ? '1/2-1/2' : (S.result.result === 'win') === (S.userColor === 'w') ? '1-0' : '0-1') : '*';
+  c.setHeader('Event', 'Partidă cu Tabiya');
+  c.setHeader('Date', new Date().toLocaleDateString('sv').replaceAll('-', '.'));
+  c.setHeader('White', S.userColor === 'w' ? 'Tu' : `Tabiya (${ratingLabel(S.rating)})`);
+  c.setHeader('Black', S.userColor === 'b' ? 'Tu' : `Tabiya (${ratingLabel(S.rating)})`);
+  c.setHeader('Result', res);
+  for (const e of S.history) c.move(e.san);
+  return `${c.pgn()}${res === '*' ? '' : ` ${res}`}`.replace(/ (1-0|0-1|1\/2-1\/2|\*) (1-0|0-1|1\/2-1\/2)$/, ' $2');
+}
+
+async function copyPGN() {
+  const pgn = buildPGN();
+  try {
+    await navigator.clipboard.writeText(pgn);
+    toast('PGN copiat în clipboard');
+  } catch {
+    prompt('Copiază PGN-ul:', pgn);
   }
-  const seg = (id, key, cast = (v) => v) => {
-    const el = $(id);
-    el.querySelectorAll('button').forEach((btn) => {
-      btn.classList.toggle('sel', String(settings[key]) === btn.dataset.v);
-      btn.onclick = () => {
-        settings[key] = cast(btn.dataset.v);
-        el.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === btn));
-      };
-    });
+}
+
+let toastTimer;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+// ================================================================ salvare
+function saveGame() {
+  if (!S.started || S.phase === 'over') return;
+  const data = {
+    rating: S.rating, userColor: S.userColor, evalScore: S.evalScore,
+    history: S.history.filter((e) => !e.pending).map(({ threatPromise, ...e }) => e),
+    feed: S.feed.filter((f) => !f.pending && !f.transient),
   };
-  seg('color-seg', 'color');
-  seg('depth-seg', 'depth', Number);
+  try {
+    localStorage.setItem('tabiya.game.v2', JSON.stringify(data));
+  } catch {
+    /* spațiu plin: nu salvăm */
+  }
+}
+
+function restoreGame() {
+  let data;
+  try {
+    data = JSON.parse(localStorage.getItem('tabiya.game.v2') || 'null');
+  } catch {
+    return false;
+  }
+  if (!data?.history) return false;
+  const c = new Chess();
+  for (const e of data.history) if (!safeMove(c, e.san)) return false;
+  S.chess = c;
+  S.rating = data.rating;
+  V = voice(S.rating);
+  S.userColor = data.userColor;
+  S.history = data.history;
+  S.feed = data.feed || [];
+  feedId = S.feed.reduce((m, f) => Math.max(m, f.id || 0), 0);
+  S.evalScore = data.evalScore || { cp: 20 };
+  S.started = true;
+  S.view = null;
+  board.setOrientation(S.userColor);
+  renderCoachCard();
+  setMood('happy');
+  pushFeed({ kind: 'note', mood: 'happy', transient: true, html: '<p>Am reluat partida de unde ai rămas.</p>' });
+  setActions([]);
+  refreshBoard();
+  if (gameOverCheck()) return true;
+  const last = S.history[S.history.length - 1];
+  if (S.chess.turn() === S.userColor) userTurn();
+  else if (last?.by === 'user' && BAD.has(last.cls) && settings.pause) pauseOnMistake(last);
+  else botTurn();
+  return true;
+}
+
+// ================================================================ ferestre
+function openSetup() {
+  const slider = $('r-slider');
+  const sync = () => {
+    const r = Number(slider.value);
+    settings.rating = r;
+    $('r-value').textContent = ratingLabel(r);
+    $('r-tier').textContent = tierName(r);
+    slider.style.setProperty('--pct', `${((r - RATING_MIN) / (RATING_MAX - RATING_MIN)) * 100}%`);
+    $('setup-owl').innerHTML = owlSVG(r < 900 ? 'happy' : r < 2000 ? 'neutral' : r < 2900 ? 'think' : 'smug');
+    document.querySelectorAll('#r-presets .chip').forEach((c) => c.classList.toggle('sel', Number(c.dataset.v) === r));
+  };
+  slider.value = settings.rating;
+  slider.oninput = sync;
+  $('r-presets').innerHTML = PRESETS.map((p) => `<button class="chip" data-v="${p}">${ratingLabel(p)}</button>`).join('');
+  $('r-presets').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { slider.value = c.dataset.v; sync(); }));
+  sync();
+  segment('color-seg', 'color');
+  segment('depth-seg', 'depth', Number);
   $('opt-pause').checked = settings.pause;
   $('opt-threats').checked = settings.threats;
-  $('opt-sound').checked = settings.sound;
   $('setup-cancel').classList.toggle('hidden', !S.started);
   $('setup').classList.remove('hidden');
 }
 
+function segment(id, key, cast = (v) => v, after) {
+  const el = $(id);
+  el.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('sel', String(settings[key]) === btn.dataset.v);
+    btn.onclick = () => {
+      settings[key] = cast(btn.dataset.v);
+      el.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === btn));
+      after?.();
+    };
+  });
+}
+
+function openLook() {
+  $('board-themes').innerHTML = BOARD_THEMES.map(([k, name]) => {
+    const cells = Array.from({ length: 16 }, (_, i) => `<i style="background:var(${(Math.floor(i / 4) + i) % 2 ? '--sq-d' : '--sq-l'})"></i>`).join('');
+    return `<button class="swatch${settings.board === k ? ' sel' : ''}" data-v="${k}"><span class="mini" data-board="${k}">${cells}</span>${name}</button>`;
+  }).join('');
+  $('piece-sets').innerHTML = PIECE_SETS.map(([k, name]) => `<button class="swatch${settings.pieces === k ? ' sel' : ''}" data-v="${k}"><span class="pp">${pieceImg('w', 'n', k)}${pieceImg('b', 'q', k)}</span>${name}</button>`).join('');
+  const bind = (id, key) => $(id).querySelectorAll('.swatch').forEach((b) => (b.onclick = () => {
+    settings[key] = b.dataset.v;
+    $(id).querySelectorAll('.swatch').forEach((x) => x.classList.toggle('sel', x === b));
+    saveSettings();
+    applyLook();
+  }));
+  bind('board-themes', 'board');
+  bind('piece-sets', 'pieces');
+  segment('theme-seg', 'theme', String, () => { saveSettings(); applyLook(); });
+  for (const [id, key] of [['opt-coords', 'coords'], ['opt-dots', 'dots'], ['opt-anim', 'anim'], ['opt-sound', 'sound']]) {
+    $(id).checked = settings[key];
+    $(id).onchange = () => { settings[key] = $(id).checked; saveSettings(); applyLook(); };
+  }
+  $('look').classList.remove('hidden');
+}
+
 function setupUI() {
   $('btn-new').onclick = openSetup;
+  $('btn-look').onclick = openLook;
+  $('look-close').onclick = () => $('look').classList.add('hidden');
   $('setup-cancel').onclick = () => $('setup').classList.add('hidden');
   $('setup-start').onclick = () => {
     settings.pause = $('opt-pause').checked;
     settings.threats = $('opt-threats').checked;
-    settings.sound = $('opt-sound').checked;
     saveSettings();
     $('setup').classList.add('hidden');
     startGame();
   };
+  for (const id of ['setup', 'look', 'summary']) {
+    $(id).addEventListener('click', (e) => {
+      if (e.target === $(id) && (id !== 'setup' || S.started)) $(id).classList.add('hidden');
+    });
+  }
+  document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('sel', x === t));
+    $('feed').classList.toggle('hidden', t.dataset.tab !== 'feed');
+    $('sheet').classList.toggle('hidden', t.dataset.tab !== 'sheet');
+  }));
   $('btn-hint').onclick = hint;
   $('btn-undo').onclick = takeback;
-  $('btn-flip').onclick = () => {
-    board.setOrientation(other(board.orientation));
-    refreshBoard();
-  };
+  $('btn-flip').onclick = () => { board.setOrientation(other(board.orientation)); refreshBoard(); };
+  $('btn-pgn').onclick = copyPGN;
   $('btn-resign').onclick = () => {
-    if (S.phase === 'over' || !S.started) return;
-    if (confirm('Sigur abandonezi partida?')) {
+    if (!S.started || ['over', 'idle'].includes(S.phase)) return;
+    const btn = $('btn-resign');
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.querySelector('span').textContent = 'Sigur?';
+      toast('Apasă încă o dată pe Abandon ca să confirmi');
+      setTimeout(() => { btn.classList.remove('armed'); btn.querySelector('span').textContent = 'Abandon'; }, 3000);
+      return;
+    }
+    btn.classList.remove('armed');
+    btn.querySelector('span').textContent = 'Abandon';
+    $('toast').classList.add('hidden');
+    {
       S.gen++;
       analyzer.cancelAll();
       botEngine.cancelAll();
       endGame('lose', 'Abandon');
     }
   };
-  $('nav-prev').onclick = () => navStep(-1);
-  $('nav-next').onclick = () => navStep(1);
-  $('nav-live').onclick = exitView;
   document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || !$('setup').classList.contains('hidden')) return;
+    if (e.target.tagName === 'INPUT' || document.querySelector('.modal:not(.hidden)')) {
+      if (e.key === 'Escape') document.querySelectorAll('.modal').forEach((m) => (S.started || m.id !== 'setup') && m.classList.add('hidden'));
+      return;
+    }
     if (e.key === 'ArrowLeft') navStep(-1);
     else if (e.key === 'ArrowRight') navStep(1);
-    else if (e.key === 'h' || e.key === 'H') hint();
-    else if (e.key === 'f' || e.key === 'F') $('btn-flip').click();
+    else if (e.key.toLowerCase() === 'h') hint();
+    else if (e.key.toLowerCase() === 'f') $('btn-flip').click();
   });
-  updateButtons();
-  renderMoves();
+  new ResizeObserver(() => drawGraph()).observe($('graph'));
+  updateTools();
+  renderFeed();
+  renderSheet();
+  renderPlayers();
+  renderCoachCard();
+  drawGraph();
 }
 
 boot();

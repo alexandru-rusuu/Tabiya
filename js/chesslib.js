@@ -1,0 +1,307 @@
+// Utilitare de poziție folosite de clasificare și de explicații.
+import { Chess } from '../vendor/chess.js';
+
+export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+export const FILES = 'abcdefgh';
+export const other = (c) => (c === 'w' ? 'b' : 'w');
+export const fileOf = (sq) => sq.charCodeAt(0) - 97;
+export const rankOf = (sq) => Number(sq[1]) - 1; // 0..7
+export const toSq = (f, r) => (f >= 0 && f < 8 && r >= 0 && r < 8 ? FILES[f] + (r + 1) : null);
+
+const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const KNIGHT = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+
+export function uciToObj(uci) {
+  return { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined };
+}
+export const moveToUci = (m) => m.from + m.to + (m.promotion || '');
+
+export function safeMove(chess, move) {
+  try {
+    return chess.move(move);
+  } catch {
+    return null;
+  }
+}
+
+export function uciToSan(fen, uci) {
+  const m = safeMove(new Chess(fen), uciToObj(uci));
+  return m ? m.san : uci;
+}
+
+export function pieces(chess, color) {
+  const out = [];
+  for (const row of chess.board()) for (const p of row) if (p && (!color || p.color === color)) out.push(p);
+  return out;
+}
+
+export function findKing(chess, color) {
+  return pieces(chess, color).find((p) => p.type === 'k')?.square || null;
+}
+
+export function material(chess, color) {
+  return pieces(chess, color).reduce((s, p) => s + VAL[p.type], 0);
+}
+
+export function flipTurn(fen) {
+  const parts = fen.split(' ');
+  parts[1] = other(parts[1]);
+  parts[3] = '-';
+  return parts.join(' ');
+}
+
+/** Numărul de mutări legale ale lui `color` (null dacă nu se poate calcula). */
+export function mobility(chess, color) {
+  if (chess.turn() === color) return chess.moves().length;
+  if (chess.inCheck()) return null;
+  try {
+    return new Chess(flipTurn(chess.fen())).moves().length;
+  } catch {
+    return null;
+  }
+}
+
+/** Cât material se pierde dacă piesa de pe `sq` e capturată (estimare pe o captură). */
+export function hangingLoss(chess, sq) {
+  const pc = chess.get(sq);
+  if (!pc || pc.type === 'k') return 0;
+  const me = pc.color;
+  const opp = other(me);
+  let attackers;
+  if (chess.turn() === opp) attackers = chess.moves({ verbose: true }).filter((m) => m.to === sq).map((m) => m.from);
+  else attackers = chess.attackers(sq, opp);
+  attackers = [...new Set(attackers)];
+  if (!attackers.length) return 0;
+  const defenders = chess.attackers(sq, me);
+  const vals = attackers.map((s) => (chess.get(s).type === 'k' ? 100 : VAL[chess.get(s).type]));
+  const minA = Math.min(...vals);
+  const v = VAL[pc.type];
+  if (!defenders.length) return v;
+  if (minA === 100) return 0;
+  return Math.max(0, v - minA);
+}
+
+/** Piesele lui `color` atacate de piesa de pe `from` (geometric). */
+export function attackedBy(chess, from) {
+  const p = chess.get(from);
+  if (!p) return [];
+  const opp = other(p.color);
+  return pieces(chess, opp).filter((t) => chess.attackers(t.square, p.color).includes(from));
+}
+
+/** Legături (pin) și frigări (skewer) create de piesele lungi ale lui `color`. */
+export function linePressure(chess, color) {
+  const out = [];
+  for (const p of pieces(chess, color)) {
+    if (!'bqr'.includes(p.type)) continue;
+    const dirs = p.type === 'b' ? DIAG : p.type === 'r' ? ORTH : [...DIAG, ...ORTH];
+    for (const [df, dr] of dirs) {
+      let f = fileOf(p.square) + df;
+      let r = rankOf(p.square) + dr;
+      const hit = [];
+      while (f >= 0 && f < 8 && r >= 0 && r < 8 && hit.length < 2) {
+        const q = chess.get(toSq(f, r));
+        if (q) hit.push({ ...q, square: toSq(f, r) });
+        f += df;
+        r += dr;
+      }
+      if (hit.length < 2 || hit[0].color === color || hit[1].color === color) continue;
+      const [a, b] = hit;
+      if (b.type === 'k' || VAL[b.type] > VAL[a.type]) {
+        if (a.type !== 'k') out.push({ kind: 'pin', absolute: b.type === 'k', by: p.square, byType: p.type, front: a, back: b });
+      } else if ((a.type === 'k' || VAL[a.type] > VAL[b.type]) && b.type !== 'p') {
+        out.push({ kind: 'skewer', by: p.square, byType: p.type, front: a, back: b });
+      }
+    }
+  }
+  return out;
+}
+
+export function pawnInfo(chess, color) {
+  const mine = pieces(chess, color).filter((p) => p.type === 'p');
+  const theirs = pieces(chess, other(color)).filter((p) => p.type === 'p');
+  const byFile = Array(8).fill(0);
+  mine.forEach((p) => byFile[fileOf(p.square)]++);
+  const doubled = byFile.reduce((s, n) => s + Math.max(0, n - 1), 0);
+  const isolated = mine.filter((p) => {
+    const f = fileOf(p.square);
+    return !(byFile[f - 1] > 0) && !(byFile[f + 1] > 0);
+  }).map((p) => p.square);
+  const passed = mine.filter((p) => {
+    const f = fileOf(p.square);
+    const r = rankOf(p.square);
+    return !theirs.some((t) => Math.abs(fileOf(t.square) - f) <= 1 && (color === 'w' ? rankOf(t.square) > r : rankOf(t.square) < r));
+  }).map((p) => p.square);
+  return { doubled, isolated, passed, count: mine.length };
+}
+
+export function fileState(chess, f, color) {
+  let own = 0;
+  let opp = 0;
+  for (let r = 0; r < 8; r++) {
+    const p = chess.get(toSq(f, r));
+    if (p?.type === 'p') p.color === color ? own++ : opp++;
+  }
+  if (!own && !opp) return 'open';
+  if (!own) return 'semi';
+  return 'closed';
+}
+
+export function isOutpost(chess, sq, color) {
+  const f = fileOf(sq);
+  const r = rankOf(sq);
+  const inEnemyHalf = color === 'w' ? r >= 3 && r <= 5 : r >= 2 && r <= 4;
+  if (!inEnemyHalf) return false;
+  const back = color === 'w' ? -1 : 1;
+  const defended = [-1, 1].some((d) => {
+    const s = toSq(f + d, r + back);
+    const p = s && chess.get(s);
+    return p && p.type === 'p' && p.color === color;
+  });
+  if (!defended) return false;
+  const enemyPawns = pieces(chess, other(color)).filter((p) => p.type === 'p');
+  return !enemyPawns.some((p) => Math.abs(fileOf(p.square) - f) === 1 && (color === 'w' ? rankOf(p.square) > r : rankOf(p.square) < r));
+}
+
+export function phase(chess) {
+  const nonPawn = pieces(chess).filter((p) => 'nbrq'.includes(p.type)).reduce((s, p) => s + VAL[p.type], 0);
+  const moveNo = Number(chess.fen().split(' ')[5]);
+  if (nonPawn <= 26) return 'final';
+  if (moveNo <= 10) return 'deschidere';
+  return 'mijloc';
+}
+
+export function undeveloped(chess, color) {
+  const rank = color === 'w' ? '1' : '8';
+  const home = { n: ['b', 'g'], b: ['c', 'f'] };
+  return pieces(chess, color).filter((p) => (p.type === 'n' || p.type === 'b') && p.square[1] === rank && home[p.type].includes(p.square[0])).length;
+}
+
+/** Pionii din fața regelui rocat (scutul). */
+export function shieldPawns(chess, color) {
+  const k = findKing(chess, color);
+  if (!k) return [];
+  const f = fileOf(k);
+  const r = rankOf(k);
+  const homeRank = color === 'w' ? 0 : 7;
+  if (r !== homeRank || (f > 2 && f < 5)) return [];
+  const dir = color === 'w' ? 1 : -1;
+  const out = [];
+  for (let df = -1; df <= 1; df++) {
+    for (const dr of [1, 2]) {
+      const sq = toSq(f + df, r + dir * dr);
+      const p = sq && chess.get(sq);
+      if (p && p.type === 'p' && p.color === color) out.push(sq);
+    }
+  }
+  return out;
+}
+
+/** Regele pe ultima linie fără căsuțe de scăpare în fața lui? */
+export function backRankWeak(chess, color) {
+  const k = findKing(chess, color);
+  if (!k) return false;
+  const homeRank = color === 'w' ? 0 : 7;
+  if (rankOf(k) !== homeRank) return false;
+  const dir = color === 'w' ? 1 : -1;
+  const f = fileOf(k);
+  for (let df = -1; df <= 1; df++) {
+    const sq = toSq(f + df, homeRank + dir);
+    if (!sq) continue;
+    const p = chess.get(sq);
+    if (!p && !chess.attackers(sq, other(color)).length) return false;
+  }
+  return true;
+}
+
+export function knightJumps(sq) {
+  return KNIGHT.map(([df, dr]) => toSq(fileOf(sq) + df, rankOf(sq) + dr)).filter(Boolean);
+}
+
+/** Numele tiparului de mat (poziția de după mat). */
+export function matePattern(after, mateMove) {
+  const loser = after.turn();
+  const k = findKing(after, loser);
+  if (!k) return '';
+  const around = [];
+  for (let df = -1; df <= 1; df++) {
+    for (let dr = -1; dr <= 1; dr++) {
+      if (!df && !dr) continue;
+      const sq = toSq(fileOf(k) + df, rankOf(k) + dr);
+      if (sq) around.push(sq);
+    }
+  }
+  const ownBlock = around.every((sq) => {
+    const p = after.get(sq);
+    return p && p.color === loser;
+  });
+  if (mateMove.piece === 'n' && ownBlock) return 'înăbușit';
+  const homeRank = loser === 'w' ? 0 : 7;
+  if ((mateMove.piece === 'r' || mateMove.piece === 'q') && rankOf(k) === homeRank && rankOf(mateMove.to) === homeRank) return 'pe ultima linie';
+  if (mateMove.piece === 'q' && around.includes(mateMove.to)) return 'cu dama lipită de rege';
+  if (mateMove.piece === 'p') return 'cu pionul';
+  return '';
+}
+
+/** Joacă o variantă și returnează mutările verbose. */
+export function simulatePV(fen, pv, maxPlies = 8) {
+  const c = new Chess(fen);
+  const moves = [];
+  for (const u of pv.slice(0, maxPlies)) {
+    const m = safeMove(c, uciToObj(u));
+    if (!m) break;
+    moves.push(m);
+  }
+  return moves;
+}
+
+/** Bilanț material pentru `color` de-a lungul variantei, tăiat într-un punct liniștit. */
+export function materialOutcome(fen, pv, color, maxPlies = 7) {
+  const moves = simulatePV(fen, pv, maxPlies);
+  const lost = [];
+  const gained = [];
+  let net = 0;
+  let promoted = false;
+  let snap = { lost: [], gained: [], net: 0, plies: 0, promoted: false };
+  moves.forEach((m, i) => {
+    if (m.captured) {
+      if (m.color === color) {
+        gained.push(m.captured);
+        net += VAL[m.captured];
+      } else {
+        lost.push(m.captured);
+        net -= VAL[m.captured];
+      }
+    }
+    if (m.promotion) {
+      const d = VAL[m.promotion] - 1;
+      net += m.color === color ? d : -d;
+      if (m.color === color) promoted = true;
+    }
+    const next = moves[i + 1];
+    if (next) {
+      if (!(next.captured || next.promotion)) snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted };
+      return;
+    }
+    // Varianta se termină cu o captură: dacă piesa poate fi luată înapoi, nu e un câștig sigur.
+    if (m.captured && i > 0) {
+      const after = new Chess(m.after);
+      if (after.moves({ verbose: true }).some((x) => x.to === m.to)) return;
+    }
+    snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted };
+  });
+  return { ...snap, moves };
+}
+
+/** Elimină schimburile egale din două liste de piese. */
+export function netPieces(gained, lost) {
+  const g = [...gained];
+  const l = [];
+  for (const t of lost) {
+    const i = g.indexOf(t);
+    if (i >= 0) g.splice(i, 1);
+    else l.push(t);
+  }
+  return { gained: g, lost: l };
+}
