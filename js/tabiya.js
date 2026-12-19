@@ -1,23 +1,23 @@
-// Tabiya: personajul (un pion cu personalitate), forța de joc după rating și vocea ei.
+// Tabiya: the character (a pawn with personality), her playing strength by rating and her voice.
 
 export const RATING_MIN = 250;
 export const RATING_MAX = 3200;
 
 const TIERS = [
-  { max: 699, name: 'Începător' },
-  { max: 1099, name: 'Amator' },
-  { max: 1499, name: 'Jucător de club' },
-  { max: 1899, name: 'Avansat' },
+  { max: 699, name: 'Beginner' },
+  { max: 1099, name: 'Casual' },
+  { max: 1499, name: 'Club player' },
+  { max: 1899, name: 'Advanced' },
   { max: 2299, name: 'Expert' },
-  { max: 2699, name: 'Maestru' },
-  { max: 2999, name: 'Mare maestru' },
-  { max: Infinity, name: 'Motor' },
+  { max: 2699, name: 'Master' },
+  { max: 2999, name: 'Grandmaster' },
+  { max: Infinity, name: 'Engine' },
 ];
 
 export const tierName = (r) => TIERS.find((t) => r <= t.max).name;
 export const ratingLabel = (r) => (r >= RATING_MAX ? `${RATING_MAX}+` : String(r));
 
-/** Parametrii de căutare ai botului pentru un rating. */
+/** The bot's search parameters for a rating. */
 export function botParams(r) {
   if (r >= 3000) return { depth: 18, multipv: 1, random: 0, temp: 1 };
   const depth = r < 500 ? 1 : Math.max(1, Math.min(16, Math.round(1 + (r - 350) / 160)));
@@ -27,55 +27,55 @@ export function botParams(r) {
   return { depth, multipv, random, temp };
 }
 
-// ------------------------------------------------------------------ vocea
+// ------------------------------------------------------------------ voice
 const LINES = {
   soft: {
-    intro: ['Bună! Eu sunt Tabiya. Hai să jucăm liniștit: după fiecare mutare îți spun ce a fost bine și ce putem îmbunătăți.'],
-    book: ['Exact ca la carte!', 'Bun început.'],
-    brilliant: ['Uau! N-am văzut asta venind!', 'Incredibil, ce sacrificiu!'],
-    great: ['Foarte bine găsit!', 'Exact mutarea de care era nevoie!'],
-    best: ['Bravo!', 'Perfect!', 'Super!'],
-    excellent: ['foarte bine!', 'frumos jucat!'],
-    inaccuracy: ['Nu e rău, dar se putea mai bine.', 'Aproape!'],
-    mistake: ['Hopa, asta mă ajută pe mine.', 'Hmm, hai să vedem de ce nu e bine.'],
-    blunder: ['Oops! Asta te costă.', 'Of, aici ai scăpat ceva important.'],
-    miss: ['ai ratat o ocazie frumoasă!'],
-    winning: ['Ești pe drumul cel bun spre victorie!'],
-    win: 'Ai câștigat! Sunt mândră de tine. Mai jucăm una?',
-    lose: 'De data asta am câștigat eu, dar ai învățat multe. Hai să ne uităm împreună peste partidă!',
-    draw: 'Remiză! Nimeni n-a pierdut.',
+    intro: ['Hi! I\'m Tabiya. Let\'s play calmly: after every move I\'ll tell you what went well and what we can improve.'],
+    book: ['Straight out of the book!', 'Nice start.'],
+    brilliant: ['Wow! I didn\'t see that coming!', 'Incredible, what a sacrifice!'],
+    great: ['Very well found!', 'Exactly the move that was needed!'],
+    best: ['Well done!', 'Perfect!', 'Great!'],
+    excellent: ['very good!', 'nicely played!'],
+    inaccuracy: ['Not bad, but there was something better.', 'Almost!'],
+    mistake: ['Oops, that helps me.', 'Hmm, let\'s see why that isn\'t good.'],
+    blunder: ['Ouch! That one costs you.', 'Oh no, you missed something important here.'],
+    miss: ['you missed a lovely chance!'],
+    winning: ['You\'re on your way to winning!'],
+    win: 'You won! I\'m proud of you. One more game?',
+    lose: 'I won this time, but you learned a lot. Let\'s look at the game together!',
+    draw: 'A draw! Nobody lost.',
   },
   coach: {
-    intro: ['Salut, eu sunt Tabiya. Joc la nivelul ales și îți comentez fiecare mutare.'],
-    book: ['Teorie solidă.', 'Bine cunoscut.'],
-    brilliant: ['Mutare briliantă!', 'Asta e o combinație de toată frumusețea!'],
-    great: ['Singura mutare bună, și ai găsit-o!', 'Excelent găsit!'],
-    best: ['Exact ce aș fi jucat și eu.', 'Corect.', 'Foarte precis.'],
-    excellent: ['foarte bine.', 'precis.'],
-    inaccuracy: ['O mică imprecizie.', 'Merge, dar există ceva mai bun.'],
-    mistake: ['Asta îmi dă o ocazie.', 'O greșeală pe care o pot folosi.'],
-    blunder: ['Asta e o eroare serioasă.', 'Aici pierzi mult.'],
-    miss: ['ai lăsat să-ți scape o ocazie.'],
-    winning: ['Poziția e câștigată: joacă simplu și sigur.'],
-    win: 'Victoria e a ta, bine jucat! Revezi momentele marcate din partidă.',
-    lose: 'Partida e a mea. Uită-te la momentele marcate: acolo e progresul.',
-    draw: 'Remiză, o partidă echilibrată.',
+    intro: ['Hi, I\'m Tabiya. I play at the level you picked and comment on every move.'],
+    book: ['Solid theory.', 'Well known.'],
+    brilliant: ['Brilliant move!', 'That is a beautiful combination!'],
+    great: ['The only good move, and you found it!', 'Excellent find!'],
+    best: ['Exactly what I would have played.', 'Correct.', 'Very precise.'],
+    excellent: ['very good.', 'precise.'],
+    inaccuracy: ['A small inaccuracy.', 'It works, but there is something better.'],
+    mistake: ['That gives me a chance.', 'A mistake I can use.'],
+    blunder: ['That is a serious error.', 'This loses a lot.'],
+    miss: ['you let a chance slip away.'],
+    winning: ['The position is winning: keep it simple and safe.'],
+    win: 'The win is yours, well played! Review the marked moments of the game.',
+    lose: 'The game is mine. Look at the marked moments: that is where you improve.',
+    draw: 'A draw, a balanced game.',
   },
   pro: {
-    intro: ['Tabiya. Joc serios, dar explic tot. Să începem.'],
-    book: ['Teorie.', 'Linie principală.'],
-    brilliant: ['Remarcabil. Sacrificiu corect.', 'Mutare de nivel înalt.'],
-    great: ['Singura mutare. Găsită.', 'Precizie.'],
-    best: ['Corect.', 'Mutarea motorului.'],
-    excellent: ['precis.', 'foarte bine.'],
-    inaccuracy: ['Imprecis.', 'Se putea mai exact.'],
-    mistake: ['Eroare.', 'Asta schimbă evaluarea.'],
-    blunder: ['Eroare decisivă.', 'Asta pierde.'],
-    miss: ['ocazie ratată.'],
-    winning: ['Realizează avantajul.'],
-    win: 'Felicitări. Ai jucat la un nivel foarte bun.',
-    lose: 'Mulțumesc pentru partidă. Analizează momentele critice.',
-    draw: 'Remiză. Rezultat corect.',
+    intro: ['Tabiya. I play seriously, but I explain everything. Let\'s begin.'],
+    book: ['Theory.', 'Main line.'],
+    brilliant: ['Remarkable. A sound sacrifice.', 'A top-level move.'],
+    great: ['The only move. Found it.', 'Precision.'],
+    best: ['Correct.', 'The engine move.'],
+    excellent: ['precise.', 'very good.'],
+    inaccuracy: ['Imprecise.', 'There was something more exact.'],
+    mistake: ['An error.', 'That changes the evaluation.'],
+    blunder: ['A decisive error.', 'That loses.'],
+    miss: ['a missed chance.'],
+    winning: ['Convert the advantage.'],
+    win: 'Congratulations. You played at a very good level.',
+    lose: 'Thanks for the game. Study the critical moments.',
+    draw: 'A draw. A fair result.',
   },
 };
 
@@ -90,12 +90,12 @@ export function voice(rating) {
   };
 }
 
-// ------------------------------------------------------------------ portretul
-// Tabiya e un pion: un cap rotund pe un trunchi simplu, cu o bandă în culoarea accentului.
-// Expresia stă în ochi și gură, ca să se citească și la 32px.
+// ------------------------------------------------------------------ portrait
+// Tabiya is a pawn: a round head on a simple body, with a band in the accent colour.
+// The expression lives in the eyes and mouth so it still reads at 32px.
 const INK = '#14272a';
-const L = 64; // ochiul stâng
-const R = 96; // ochiul drept
+const L = 64; // left eye
+const R = 96; // right eye
 const EY = 60;
 
 const dot = (x, y, r = 5.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${INK}"/>`;

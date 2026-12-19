@@ -1,10 +1,10 @@
-// Sunetele lui Tabiya, sintetizate (fără fișiere audio).
-// O piesă de lemn pe tablă = câteva rezonanțe amortizate + un clic scurt la impact.
-// Fiecare sunet are mai multe variante ușor diferite, ca să nu sune mecanic.
+// Tabiya's sounds, synthesised (no audio files).
+// A wooden piece on the board = a few damped resonances + a short click on impact.
+// Each sound has several slightly different variants so it never sounds mechanical.
 
 const VARIANTS = 4;
 
-/** Rezonanțe amortizate: [frecvență Hz, amplitudine, timp de amortizare s] */
+/** Damped resonances: [frequency Hz, amplitude, decay time s] */
 function modal(data, sr, start, modes, { click = 0.25, clickMs = 1.4, pitch = 1 } = {}) {
   const s0 = Math.floor(start * sr);
   for (const [f, amp, decay] of modes) {
@@ -17,7 +17,7 @@ function modal(data, sr, start, modes, { click = 0.25, clickMs = 1.4, pitch = 1 
       data[s0 + i] += amp * attack * Math.exp(-t / decay) * Math.sin(w * i + phase);
     }
   }
-  // clicul de contact: zgomot foarte scurt, „trecut” printr-un filtru trece-sus simplu
+  // the contact click: a very short noise burst through a simple high-pass filter
   const cn = Math.floor((clickMs / 1000) * sr);
   let prev = 0;
   for (let i = 0; i < cn && s0 + i < data.length; i++) {
@@ -27,7 +27,7 @@ function modal(data, sr, start, modes, { click = 0.25, clickMs = 1.4, pitch = 1 
   }
 }
 
-/** Notă de marimbă: fundamentala + parțialele 4 și 10 care se sting repede. */
+/** Marimba note: the fundamental plus partials 4 and 10, which die away fast. */
 function marimba(data, sr, start, f, amp = 0.35, len = 0.9) {
   modal(data, sr, start, [
     [f, amp, len * 0.32],
@@ -36,7 +36,7 @@ function marimba(data, sr, start, f, amp = 0.35, len = 0.9) {
   ], { click: 0.04, clickMs: 0.8 });
 }
 
-/** Clopoțel: parțiale inarmonice, stingere lungă. */
+/** Bell: inharmonic partials, long decay. */
 function bell(data, sr, start, f, amp = 0.12) {
   modal(data, sr, start, [
     [f, amp, 0.42],
@@ -163,11 +163,11 @@ export class Sounds {
       src.connect(g).connect(this.out);
       src.start();
     } catch {
-      /* fără sunet */
+      /* no sound */
     }
   }
 
-  /** Sunetul potrivit pentru o mutare chess.js */
+  /** The right sound for a chess.js move */
   move(m) {
     if (m.san.includes('#')) return this.play('check');
     if (m.san.includes('+')) return this.play('check');

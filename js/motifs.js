@@ -1,5 +1,5 @@
-// Recunoașterea "motivelor" unei mutări: tactici, idei poziționale și greșeli tipice.
-// Fiecare motiv: { t: tip, w: importanță, neg: true dacă e ceva rău pentru cel care mută, ...date }
+// Recognises the "motifs" of a move: tactics, positional ideas and typical mistakes.
+// Each motif: { t: type, w: weight, neg: true if it is bad for the mover, ...data }
 import { Chess } from '../vendor/chess.js';
 import {
   VAL, other, fileOf, rankOf, safeMove, pieces, findKing, material, mobility, hangingLoss,
@@ -29,7 +29,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   const out = [];
   const add = (t, w, extra = {}) => out.push({ t, w, ...extra });
 
-  // ---------- final de partidă
+  // ---------- end of game
   if (A.isCheckmate()) {
     add('mate', 100, { pattern: matePattern(A, m) });
     return { m, motifs: out, A };
@@ -38,7 +38,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   else if (A.isInsufficientMaterial()) add('insufficient', 60);
   if (ctx.repetition) add('repetition', 60);
 
-  // ---------- context: era șah? era singura mutare?
+  // ---------- context: was it check? was it the only move?
   const legal = B.moves({ verbose: true });
   if (legal.length === 1) add('onlyMove', 70);
   if (B.inCheck()) {
@@ -64,7 +64,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     if (m.piece === 'b' && m.captured === 'n' && pieces(B, me).filter((p) => p.type === 'b').length === 2) add('givePair', 6, { neg: true });
   }
 
-  // ---------- șah
+  // ---------- check
   if (A.inCheck()) {
     const ks = findKing(A, opp);
     const checkers = A.attackers(ks, me);
@@ -73,7 +73,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     else add('check', 12);
   }
 
-  // ---------- atacuri noi ale piesei mutate (furculiță / atac)
+  // ---------- new attacks by the moved piece (fork / attack)
   const targets = [];
   for (const t of attackedBy(A, m.to)) {
     if (t.type === 'k') continue;
@@ -102,7 +102,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     }
   }
 
-  // ---------- legături și frigări
+  // ---------- pins and skewers
   const beforeLines = new Set(linePressure(B, me).map(key));
   const meaningfulPin = (x) => x.absolute ? x.front.type !== 'p' || x.byType !== 'q' : x.front.type !== 'p' && VAL[x.back.type] >= 5;
   for (const x of linePressure(A, me)) {
@@ -120,7 +120,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
       break;
     }
   }
-  // te lași legat?
+  // walking into a pin?
   const oppLinesBefore = new Set(linePressure(B, opp).map(key));
   for (const x of linePressure(A, opp)) {
     if (oppLinesBefore.has(key(x))) continue;
@@ -134,7 +134,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     }
   }
 
-  // ---------- îndepărtarea apărătorului
+  // ---------- removing the defender
   if (m.captured) {
     for (const p of pieces(A, opp)) {
       if (p.type === 'k' || p.type === 'p') continue;
@@ -147,7 +147,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     }
   }
 
-  // ---------- salvare / apărare
+  // ---------- saving / defending
   if (!m.captured && m.piece !== 'k' && hangingLoss(B, m.from) >= 1 && afterLossMoved === 0) add('escape', 22, { piece: m.piece });
   if (!m.captured) {
     for (const p of pieces(B, me)) {
@@ -162,21 +162,21 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   }
 
   // ---------- dezvoltare, centru, rege
-  if (/[kq]/.test(m.flags)) add('castle', 22, { side: m.flags.includes('k') ? 'mică' : 'mare' });
+  if (/[kq]/.test(m.flags)) add('castle', 22, { side: m.flags.includes('k') ? 'kingside' : 'queenside' });
   else if (m.piece === 'k') {
     const rights = B.getCastlingRights(me);
-    if ((rights.k || rights.q) && ph !== 'final') add('loseCastle', 20, { neg: true });
-    else if (ph === 'final') {
+    if ((rights.k || rights.q) && ph !== 'endgame') add('loseCastle', 20, { neg: true });
+    else if (ph === 'endgame') {
       const dist = (sq) => Math.max(Math.abs(fileOf(sq) - 3.5), Math.abs(rankOf(sq) - 3.5));
       if (dist(m.to) < dist(m.from)) add('kingActive', 16);
     }
-  } else if (m.piece === 'r' && ph !== 'final') {
+  } else if (m.piece === 'r' && ph !== 'endgame') {
     const rights = B.getCastlingRights(me);
     const home = me === 'w' ? '1' : '8';
     if ((m.from === `h${home}` && rights.k) || (m.from === `a${home}` && rights.q)) add('loseCastleSide', 6, { neg: true });
   }
 
-  if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === (me === 'w' ? '1' : '8') && ph !== 'final') add('develop', 14, { piece: m.piece });
+  if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === (me === 'w' ? '1' : '8') && ph !== 'endgame') add('develop', 14, { piece: m.piece });
   if (m.piece === 'b' && ['g2', 'b2', 'g7', 'b7'].includes(m.to) && m.from[1] === (me === 'w' ? '1' : '8')) add('fianchetto', 10);
   if (m.piece === 'p' && moveNo <= 12 && !m.captured) {
     if (CENTER.includes(m.to)) add('center', 12);
@@ -186,17 +186,17 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     add('centralize', 7, { piece: m.piece });
   }
 
-  // dama scoasă devreme
+  // queen out early
   if (m.piece === 'q' && moveNo <= 7 && !m.captured && undeveloped(B, me) >= 3) add('queenEarly', 14, { neg: true });
-  // aceeași piesă de două ori în deschidere
+  // same piece twice in the opening
   if (moveNo <= 10 && !m.captured && m.piece !== 'p' && m.piece !== 'k' && undeveloped(B, me) >= 2 && !out.some((x) => x.t === 'escape')) {
     if ((ctx.myPrevMoves || []).some((pm) => pm.to === m.from)) add('samePieceTwice', 12, { neg: true, piece: m.piece });
   }
-  // cal la margine
+  // knight on the rim
   if (m.piece === 'n' && (m.to[0] === 'a' || m.to[0] === 'h') && !m.captured) add('knightRim', 8, { neg: true });
-  // cal pe avanpost
+  // knight on an outpost
   if (m.piece === 'n' && isOutpost(A, m.to, me)) add('outpost', 16, { sq: m.to });
-  // turn pe coloană deschisă / a 7-a
+  // rook on an open file / the 7th rank
   if (m.piece === 'r' && !/[kq]/.test(m.flags)) {
     const st = fileState(A, fileOf(m.to), me);
     if (st === 'open' && fileState(B, fileOf(m.from), me) !== 'open') add('openFile', 13, { file: m.to[0] });
@@ -209,10 +209,10 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   if (m.piece === 'p' && shieldBefore.includes(m.from)) {
     const luft = (m.to[0] === 'h' || m.to[0] === 'a') && Math.abs(rankOf(m.to) - rankOf(m.from)) === 1 && backRankWeak(B, me);
     if (luft) add('luft', 10);
-    else if (ph !== 'final') add('weakenKing', 16, { neg: true, sq: m.from });
+    else if (ph !== 'endgame') add('weakenKing', 16, { neg: true, sq: m.from });
   }
 
-  // structura de pioni
+  // pawn structure
   const pb = pawnInfo(B, me);
   const pa = pawnInfo(A, me);
   if (pa.passed.length > pb.passed.length) add('createPassed', 18);
@@ -231,7 +231,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     else if (mobB - mobA >= 7 && !m.captured && !out.some((x) => ['escape', 'castle', 'defend'].includes(x.t))) add('passive', 6, { neg: true, loss: mobB - mobA });
   }
 
-  // ---------- greșeli de material
+  // ---------- material mistakes
   const capVal = m.captured ? VAL[m.captured] : 0;
   if (m.piece !== 'k' && afterLossMoved - capVal >= 1) add('hangs', 50 + VAL[m.piece] * 3, { neg: true, piece: m.piece, sq: m.to });
   for (const p of pieces(A, me)) {
@@ -241,7 +241,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
       add('leaves', p.type === 'p' ? 14 : 40 + VAL[p.type] * 2, { neg: true, piece: p.type, sq: p.square });
     }
   }
-  if (backRankWeak(A, me) && !backRankWeak(B, me) && ph !== 'deschidere') add('backRank', 12, { neg: true });
+  if (backRankWeak(A, me) && !backRankWeak(B, me) && ph !== 'opening') add('backRank', 12, { neg: true });
 
   out.sort((a, b) => b.w - a.w);
   return { m, motifs: out, A };

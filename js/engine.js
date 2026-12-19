@@ -1,12 +1,19 @@
-// Înveliș peste Stockfish (UCI într-un Web Worker), cu o coadă de analize.
-// Toate scorurile returnate sunt din perspectiva ALBULUI.
+// Wrapper around Stockfish (UCI in a Web Worker) with an analysis queue.
+// Every returned score is from WHITE's point of view.
+
+const GRACE_MS = 4000; // extra time after the budget before an analysis counts as stuck
 
 export class Engine {
   constructor(url) {
-    this.worker = new Worker(url);
+    this.url = url;
     this.handlers = new Set();
     this.jobs = [];
     this.current = null;
+    this.spawn();
+  }
+
+  spawn() {
+    this.worker = new Worker(this.url);
     this.worker.onmessage = (e) => {
       const text = typeof e.data === 'string' ? e.data : String(e.data);
       for (const line of text.split('\n')) {
@@ -14,23 +21,45 @@ export class Engine {
       }
     };
     this.failed = new Promise((_, reject) => {
-      this.worker.onerror = (e) => reject(new Error(e.message || 'Stockfish nu a putut porni.'));
+      this.worker.onerror = (e) => reject(new Error(e.message || 'Stockfish could not start.'));
     });
+    this.failed.catch(() => {}); // after init an error is handled by the timeout below, not left unhandled
+  }
+
+  /** Kill a stuck worker and start a fresh one. */
+  async restart() {
+    this.worker.terminate();
+    this.handlers.clear();
+    this.spawn();
+    try {
+      await this.init();
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   send(cmd) {
     this.worker.postMessage(cmd);
   }
 
-  waitFor(pred) {
+  /** Resolves with the first matching line, or null after `timeout` ms. */
+  waitFor(pred, timeout = 0) {
     return new Promise((resolve) => {
+      let timer;
       const h = (line) => {
         if (pred(line)) {
+          clearTimeout(timer);
           this.handlers.delete(h);
           resolve(line);
         }
       };
       this.handlers.add(h);
+      if (timeout) {
+        timer = setTimeout(() => {
+          this.handlers.delete(h);
+          resolve(null);
+        }, timeout);
+      }
     });
   }
 
@@ -46,8 +75,8 @@ export class Engine {
   }
 
   /**
-   * Analizează o poziție.
-   * @returns {Promise<{fen, bestmove, lines: {move, pv, score, depth}[]} | null>} null dacă a fost anulată
+   * Analyse a position.
+   * @returns {Promise<{fen, bestmove, lines: {move, pv, score, depth}[]} | null>} null if cancelled
    */
   analyze(fen, { depth = 14, multipv = 1, movetime = 0 } = {}) {
     return new Promise((resolve) => {
@@ -56,7 +85,7 @@ export class Engine {
     });
   }
 
-  /** Anulează tot ce e în coadă și oprește analiza curentă. */
+  /** Cancel everything queued and stop the current analysis. */
   cancelAll() {
     for (const j of this.jobs) j.resolve(null);
     this.jobs = [];
@@ -96,10 +125,20 @@ export class Engine {
     this.send(`setoption name MultiPV value ${job.multipv}`);
     this.send(`position fen ${job.fen}`);
     this.send(`go depth ${job.depth}${job.movetime ? ` movetime ${job.movetime}` : ''}`);
-    const bm = await this.waitFor((l) => l.startsWith('bestmove'));
+    const budget = (job.movetime || 20000) + GRACE_MS;
+    let bm = await this.waitFor((l) => l.startsWith('bestmove'), budget);
+    if (!bm) {
+      // Over budget: ask it to stop, and if it still won't answer, replace the worker.
+      this.send('stop');
+      bm = await this.waitFor((l) => l.startsWith('bestmove'), 1500);
+      if (!bm) {
+        console.warn('Stockfish stopped responding; restarting it.');
+        await this.restart();
+      }
+    }
     this.handlers.delete(onInfo);
 
-    const bestmove = bm.split(' ')[1];
+    const bestmove = bm ? bm.split(' ')[1] : lines.get(1)?.move;
     const result = {
       fen: job.fen,
       bestmove: bestmove && bestmove !== '(none)' ? bestmove : null,

@@ -1,4 +1,4 @@
-// Copiază în vendor/ fișierele de care are nevoie browserul (după `npm install`).
+// Copies the files the browser needs into vendor/ (after `npm install`).
 import { copyFileSync, mkdirSync } from 'node:fs';
 
 mkdirSync('vendor/stockfish', { recursive: true });

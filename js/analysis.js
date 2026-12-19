@@ -1,4 +1,4 @@
-// Clasificarea mutărilor, procente de câștig, precizie.
+// Move classification, win percentages, accuracy.
 import { Chess } from '../vendor/chess.js';
 import {
   VAL, other, uciToObj, moveToUci, safeMove, uciToSan, hangingLoss, material, simulatePV,
@@ -7,22 +7,22 @@ import {
 export { VAL, other, uciToObj, moveToUci, safeMove, uciToSan };
 
 export const CLASS_INFO = {
-  brilliant: { label: 'Briliantă', icon: '!!', color: '#b65cf0' },
-  great: { label: 'Grozavă', icon: '!', color: '#3d8bfd' },
-  best: { label: 'Cea mai bună', icon: '★', color: '#e9b52c' },
-  excellent: { label: 'Excelentă', icon: '✓', color: '#19a99a' },
-  good: { label: 'Bună', icon: '•', color: '#7c8b99' },
-  book: { label: 'Teorie', icon: 'T', color: '#a8794e' },
-  inaccuracy: { label: 'Imprecizie', icon: '?!', color: '#f0a92e' },
-  mistake: { label: 'Greșeală', icon: '?', color: '#f2762e' },
-  miss: { label: 'Ocazie ratată', icon: '×', color: '#e2558b' },
-  blunder: { label: 'Gafă', icon: '??', color: '#e5383b' },
+  brilliant: { label: 'Brilliant', icon: '!!', color: '#b65cf0' },
+  great: { label: 'Great', icon: '!', color: '#3d8bfd' },
+  best: { label: 'Best', icon: '★', color: '#e9b52c' },
+  excellent: { label: 'Excellent', icon: '✓', color: '#19a99a' },
+  good: { label: 'Good', icon: '•', color: '#7c8b99' },
+  book: { label: 'Book', icon: 'B', color: '#a8794e' },
+  inaccuracy: { label: 'Inaccuracy', icon: '?!', color: '#f0a92e' },
+  mistake: { label: 'Mistake', icon: '?', color: '#f2762e' },
+  miss: { label: 'Missed win', icon: '×', color: '#e2558b' },
+  blunder: { label: 'Blunder', icon: '??', color: '#e5383b' },
 };
 
 export const BAD = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 export const CLASS_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
-/** Procentul de câștig (0-100) pentru alb. */
+/** Win percentage (0-100) for white. */
 export function whiteWin(score) {
   if (!score) return 50;
   if (score.mate !== undefined) {
@@ -35,14 +35,14 @@ export function whiteWin(score) {
 
 export const moverWin = (color, score) => (color === 'w' ? whiteWin(score) : 100 - whiteWin(score));
 
-/** Mat în N pentru `color` (N>0), sau 0. */
+/** Mate in N for `color` (N>0), or 0. */
 export function mateFor(color, score) {
   if (!score || score.mate === undefined || score.mate === 0) return 0;
   const m = color === 'w' ? score.mate : -score.mate;
   return m > 0 ? m : 0;
 }
 
-/** Scor afișat din perspectiva lui `color` (ex: "+1.3", "M3"). */
+/** Score shown from `color`'s point of view (e.g. "+1.3", "M3"). */
 export function formatScore(score, color = 'w') {
   if (!score) return '';
   if (score.mate !== undefined) {
@@ -55,7 +55,7 @@ export function formatScore(score, color = 'w') {
 
 export const accuracyFromLoss = (loss) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 
-/** Mutarea e un sacrificiu? (lasă material în priză sau varianta principală pierde material) */
+/** Is the move a sacrifice? (it leaves material hanging or the main line gives material) */
 export function detectSacrifice(fenBefore, move, postLine) {
   const after = new Chess(fenBefore);
   const m = safeMove(after, move);
@@ -84,7 +84,7 @@ export function detectSacrifice(fenBefore, move, postLine) {
   return false;
 }
 
-/** Clasifică o mutare. pre: analiza de dinainte (MultiPV); postScore: scorul de după (perspectiva albului). */
+/** Classify a move. pre: the analysis before it (MultiPV); postScore: the score after it (white's view). */
 export function classify({ color, uci, pre, postScore, isBook, sacrifice, prevWin, legalCount, isRecapture }) {
   const best = pre.lines[0];
   const winBest = moverWin(color, best.score);

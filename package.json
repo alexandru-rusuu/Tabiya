@@ -13,5 +13,6 @@
     "@fontsource-variable/sora": "^5.3.1",
     "chess.js": "1.4.0",
     "stockfish": "19.0.2"
-  }
+  },
+  "license": "GPL-3.0-or-later"
 }

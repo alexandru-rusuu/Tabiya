@@ -1,4 +1,4 @@
-// Alegerea mutării botului în funcție de rating.
+// How the bot picks its move for a given rating.
 import { Chess } from '../vendor/chess.js';
 import { moveToUci } from './analysis.js';
 
@@ -25,7 +25,7 @@ export function chooseBotMove(result, fen, params) {
   if (!legal.length) return null;
   const stm = chess.turn();
 
-  // Uneori, joacă "omenește": o mutare plauzibilă dar necalculată.
+  // Sometimes it plays "like a human": a plausible but uncalculated move.
   if (params.random > 0 && Math.random() < params.random) {
     const items = legal.map((m) => {
       let w = 1;

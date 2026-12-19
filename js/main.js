@@ -1,4 +1,4 @@
-// Tabiya — fluxul jocului: tu muți, Stockfish analizează, Tabiya explică și răspunde.
+// Tabiya — the game flow: you move, Stockfish analyses, Tabiya explains and replies.
 import { Chess } from '../vendor/chess.js';
 import { Engine } from './engine.js';
 import { Board, parseFen, pieceImg, pieceSrc, setPieceSet } from './board.js';
@@ -6,7 +6,7 @@ import {
   CLASS_INFO, CLASS_ORDER, BAD, VAL, classify, detectSacrifice, moverWin, whiteWin, formatScore,
   accuracyFromLoss, uciToObj, moveToUci, other, safeMove,
 } from './analysis.js';
-import { flipTurn, findKing } from './chesslib.js';
+import { flipTurn, findKing, uciToSan } from './chesslib.js';
 import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText } from './explain.js';
 import { bookLookup } from './openings.js';
 import { chooseBotMove } from './bot.js';
@@ -20,21 +20,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const BOARD_THEMES = [
-  ['nuc', 'Nuc'], ['marmura', 'Marmură'], ['ocean', 'Ocean'], ['corai', 'Corai'], ['ardezie', 'Ardezie'],
-  ['lavanda', 'Lavandă'], ['cires', 'Cireș'], ['salvie', 'Salvie'], ['noapte', 'Noapte'],
+  ['nuc', 'Walnut'], ['marmura', 'Marble'], ['ocean', 'Ocean'], ['corai', 'Coral'], ['ardezie', 'Slate'],
+  ['lavanda', 'Lavender'], ['cires', 'Cherry'], ['salvie', 'Sage'], ['noapte', 'Night'],
 ];
 const PIECE_SETS = [
-  ['staunty', 'Staunty'], ['cburnett', 'Clasic'], ['merida', 'Merida'], ['maestro', 'Maestro'], ['california', 'California'],
-  ['cardinal', 'Cardinal'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'], ['pixel', 'Pixel'],
+  ['cburnett', 'Classic'], ['merida', 'Merida'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'],
+  ['pixel', 'Pixel'], ['staunty', 'Staunty (NC)'], ['maestro', 'Maestro (NC)'], ['california', 'California (NC)'], ['cardinal', 'Cardinal (NC)'],
 ];
 const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3200];
 
 const DEFAULTS = {
   rating: 1200, color: 'w', depth: 14, pause: true, threats: true, sound: true,
-  board: 'nuc', pieces: 'staunty', theme: 'auto', coords: true, dots: true, anim: true,
+  board: 'nuc', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
 };
-const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('tabiya.settings.v2') || '{}') };
-const saveSettings = () => localStorage.setItem('tabiya.settings.v2', JSON.stringify(settings));
+const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('tabiya.settings.v3') || '{}') };
+const saveSettings = () => localStorage.setItem('tabiya.settings.v3', JSON.stringify(settings));
 
 const S = {
   chess: new Chess(),
@@ -60,7 +60,7 @@ let botEngine;
 let board;
 let V = voice(1200);
 
-// ================================================================ pornire
+// ================================================================ boot
 async function boot() {
   applyLook();
   $('loading-face').innerHTML = faceSVG('think');
@@ -77,14 +77,14 @@ async function boot() {
     await Promise.all([analyzer.init(), botEngine.init()]);
   } catch (e) {
     console.error(e);
-    $('loading-text').innerHTML = 'Nu am putut porni Stockfish.<br>Deschide aplicația prin serverul local: rulează <b>start.bat</b> (sau <code>npm start</code>) și intră pe <b>http://localhost:8080</b>.';
+    $('loading-text').innerHTML = 'Stockfish could not start.<br>Open the app through a web server: run <b>start.bat</b> (or <code>npm start</code>) and go to <b>http://localhost:8080</b>.';
     return;
   }
   $('loading').classList.add('hidden');
   if (!restoreGame()) openSetup();
 }
 
-// ================================================================ aspect
+// ================================================================ look
 function applyLook() {
   const root = document.documentElement;
   root.dataset.board = settings.board;
@@ -118,7 +118,7 @@ function renderCoachCard() {
   $('coach-tier').textContent = tierName(S.rating);
 }
 
-// ================================================================ tabla
+// ================================================================ board
 function canSelect(sq) {
   if (S.phase !== 'user' || S.view !== null) return false;
   const p = S.chess.get(sq);
@@ -207,7 +207,7 @@ function bestArrows(entry) {
   return arrows;
 }
 
-// ================================================================ jucători, evaluare, grafic
+// ================================================================ players, eval, graph
 const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 
 function renderPlayers() {
@@ -230,10 +230,10 @@ function renderPlayers() {
     el.innerHTML = `
       <div class="pav">${isUser ? `<img src="${pieceSrc(color, 'k')}" alt="" style="width:80%">` : faceSVG(S.mood, { small: true })}</div>
       <div>
-        <div class="pname">${isUser ? 'Tu' : 'Tabiya'}<small>${isUser ? (color === 'w' ? 'albele' : 'negrele') : ratingLabel(S.rating)}</small></div>
+        <div class="pname">${isUser ? 'You' : 'Tabiya'}<small>${isUser ? (color === 'w' ? 'white' : 'black') : ratingLabel(S.rating)}</small></div>
         <div class="caps">${caps.map((t) => pieceImg(opp, t)).join('')}${adv > 0 ? `<span class="adv">+${adv}</span>` : ''}</div>
       </div>
-      <span class="turn">${on ? (isUser ? 'Rândul tău' : 'Se gândește') : S.phase === 'decide' && isUser ? 'Decide' : ''}</span>`;
+      <span class="turn">${on ? (isUser ? 'Your move' : 'Thinking') : S.phase === 'decide' && isUser ? 'Your call' : ''}</span>`;
   }
 }
 
@@ -281,7 +281,7 @@ function drawGraph() {
     <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="${ink}" stroke-opacity=".18" stroke-dasharray="3 4"/>
     ${S.history.length ? `<line x1="${X(cur)}" x2="${X(cur)}" y1="2" y2="${H - 2}" stroke="var(--accent)" stroke-width="2"/>` : ''}
     ${marks}
-    <text x="8" y="13" font-size="10" fill="${ink}" fill-opacity=".55" font-family="Sora">avantajul tău ↑</text>`;
+    <text x="8" y="13" font-size="10" fill="${ink}" fill-opacity=".55" font-family="Sora">your advantage ↑</text>`;
   svg.onclick = (ev) => {
     if (!S.history.length) return;
     const rect = svg.getBoundingClientRect();
@@ -291,19 +291,31 @@ function drawGraph() {
   };
 }
 
-// ================================================================ feed (comentariul lui Tabiya)
+// ================================================================ feed (Tabiya's commentary)
 let feedId = 0;
 function pushFeed(item) {
   item.id = ++feedId;
   S.feed.push(item);
-  renderFeed();
+  const el = $('feed');
+  if (S.feed.length === 1) el.innerHTML = '';
+  el.insertAdjacentHTML('beforeend', feedHTML(item));
+  bindMsg(el.lastElementChild);
+  if (S.view === null) el.scrollTop = el.scrollHeight;
   return item;
+}
+
+function bindMsg(node) {
+  if (!node?.classList.contains('click')) return;
+  node.onclick = () => {
+    const it = S.feed.find((x) => x.id === Number(node.dataset.id));
+    if (it?.ply != null && !it.retracted) enterView(it.ply);
+  };
 }
 
 function feedHTML(it) {
   const info = it.cls ? CLASS_INFO[it.cls] : null;
   const head = it.kind === 'user' && (info || it.pending)
-    ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analizez…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
+    ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analysing…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
     : '';
   const cls = ['msg', it.kind === 'coach' ? 'coach-move' : '', it.ply != null ? 'click' : '', it.retracted ? 'retracted' : ''].join(' ');
   return `<div class="${cls}" data-id="${it.id}"><div class="mav">${faceSVG(it.mood || 'neutral', { small: true })}</div><div class="mbody">${head}${it.html}</div></div>`;
@@ -311,13 +323,8 @@ function feedHTML(it) {
 
 function renderFeed() {
   const el = $('feed');
-  el.innerHTML = S.feed.length ? S.feed.map(feedHTML).join('') : '<div class="empty">Comentariile lui Tabiya apar aici.</div>';
-  el.querySelectorAll('.msg.click').forEach((m) => {
-    m.onclick = () => {
-      const it = S.feed.find((x) => x.id === Number(m.dataset.id));
-      if (it?.ply != null && !it.retracted) enterView(it.ply);
-    };
-  });
+  el.innerHTML = S.feed.length ? S.feed.map(feedHTML).join('') : '<div class="empty">Tabiya\'s commentary appears here.</div>';
+  el.querySelectorAll('.msg.click').forEach(bindMsg);
   renderFeedActive();
   if (S.view === null) el.scrollTop = el.scrollHeight;
 }
@@ -331,13 +338,23 @@ function renderFeedActive() {
   if (active !== null) document.querySelector('#feed .msg.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-const updateFeed = () => renderFeed();
+/** Redraw a single message instead of the whole feed. */
+function updateFeed(item) {
+  const node = $('feed').querySelector(`.msg[data-id="${item.id}"]`);
+  if (!node) return renderFeed();
+  const atBottom = $('feed').scrollHeight - $('feed').scrollTop - $('feed').clientHeight < 40;
+  node.outerHTML = feedHTML(item);
+  const fresh = $('feed').querySelector(`.msg[data-id="${item.id}"]`);
+  bindMsg(fresh);
+  renderFeedActive();
+  if (atBottom && S.view === null) $('feed').scrollTop = $('feed').scrollHeight;
+}
 
-// ================================================================ foaia de joc
+// ================================================================ move sheet
 function renderSheet() {
   const el = $('sheet');
   if (!S.history.length) {
-    el.innerHTML = '<div class="empty">Încă nu s-a mutat nimic.</div>';
+    el.innerHTML = '<div class="empty">No moves yet.</div>';
     return;
   }
   const active = S.view === null ? S.history.length - 1 : S.view;
@@ -357,7 +374,7 @@ function renderSheet() {
   el.querySelectorAll('.mv').forEach((d) => (d.onclick = () => enterView(Number(d.dataset.i))));
 }
 
-// ================================================================ acțiuni
+// ================================================================ actions
 function setActions(list) {
   S.liveActions = list;
   renderActions();
@@ -366,7 +383,7 @@ function setActions(list) {
 function renderActions() {
   const el = $('actions');
   el.innerHTML = '';
-  const list = S.view !== null ? [{ label: 'Înapoi la joc', cls: 'accent', on: exitView }] : S.liveActions;
+  const list = S.view !== null ? [{ label: 'Back to game', cls: 'accent', on: exitView }] : S.liveActions;
   for (const a of list) {
     const btn = document.createElement('button');
     btn.className = `btn ${a.cls || ''}`;
@@ -384,7 +401,7 @@ function updateTools() {
   $('btn-pgn').disabled = !S.history.length;
 }
 
-// ================================================================ sunet
+// ================================================================ sound
 const sfx = new Sounds();
 const tone = (type) => {
   sfx.enabled = settings.sound;
@@ -396,7 +413,7 @@ const moveSound = (m, volume) => {
   else sfx.move(m);
 };
 
-// ================================================================ partida
+// ================================================================ game
 function startGame() {
   S.gen++;
   tone('start');
@@ -418,8 +435,8 @@ function startGame() {
   board.setOrientation(S.userColor);
   board.setMarks([]);
   renderCoachCard();
-  setMood('happy', 'Pregătită de joc');
-  pushFeed({ kind: 'note', mood: 'happy', html: `<p>${V.say('intro')}</p><p class="muted">Joci cu ${S.userColor === 'w' ? 'albele' : 'negrele'} contra lui Tabiya (${ratingLabel(S.rating)}, ${tierName(S.rating).toLowerCase()}).</p>` });
+  setMood('happy', 'Ready to play');
+  pushFeed({ kind: 'note', mood: 'happy', html: `<p>${V.say('intro')}</p><p class="muted">You play ${S.userColor === 'w' ? 'white' : 'black'} against Tabiya (${ratingLabel(S.rating)}, ${tierName(S.rating).toLowerCase()}).</p>` });
   setActions([]);
   refreshBoard();
   saveGame();
@@ -442,7 +459,7 @@ function userTurn() {
   if (gameOverCheck()) return;
   S.phase = 'user';
   S.hint = 0;
-  setStatus('E rândul tău');
+  setStatus('Your move');
   updateTools();
   renderPlayers();
   preAnalysis(S.chess.fen());
@@ -476,7 +493,7 @@ async function userMove(mv, animate) {
   updateTools();
   setActions([]);
   setMood('think');
-  setStatus('Analizează mutarea ta', true);
+  setStatus('Analysing your move', true);
 
   const prevCoach = idx >= 1 && S.history[idx - 1].by === 'coach' ? S.history[idx - 1] : null;
   if (prevCoach?.threatPromise) await prevCoach.threatPromise;
@@ -520,7 +537,7 @@ async function userMove(mv, animate) {
     entry.explanation = ex.html;
     entry.mood = ex.mood;
   } else {
-    Object.assign(entry, { cls: null, pre, postLine, evalAfter: postScore, explanation: `<p>Ai jucat <b>${esc(move.san)}</b>.</p>`, mood: 'neutral' });
+    Object.assign(entry, { cls: null, pre, postLine, evalAfter: postScore, explanation: `<p>You played <b>${esc(move.san)}</b>.</p>`, mood: 'neutral' });
   }
   entry.pending = false;
   S.evalScore = postScore;
@@ -544,17 +561,17 @@ async function userMove(mv, animate) {
 
 function pauseOnMistake(entry) {
   S.phase = 'decide';
-  setStatus('Te așteaptă');
+  setStatus('Waiting for you');
   updateTools();
   renderPlayers();
   setActions([
-    { label: 'Reîncearcă', cls: 'warn', on: retry },
-    { label: 'Arată mutarea bună', on: () => toggleBest(entry) },
-    { label: 'Continuă', cls: 'accent', on: () => { S.arrows = []; setActions([]); botTurn(); } },
+    { label: 'Retry', cls: 'warn', on: retry },
+    { label: 'Show best move', on: () => toggleBest(entry) },
+    { label: 'Continue', cls: 'accent', on: () => { S.arrows = []; setActions([]); botTurn(); } },
   ]);
 }
 
-/** Mutarea lui Tabiya se notează abia după ce ai mutat, ca să nu-ți dea de gol greșelile ei. */
+/** Tabiya's move is graded only after you reply, so the badge doesn't give her mistakes away. */
 function classifyCoachMove(idx, preNext) {
   const e = S.history[idx];
   if (!e || e.by !== 'coach' || !preNext?.lines.length) return;
@@ -590,7 +607,7 @@ function retry() {
     it.ply = null;
   }
   setActions([]);
-  pushFeed({ kind: 'note', mood: 'neutral', html: `<p>Bine, încearcă altceva în loc de <b>${esc(e.san)}</b>.</p><p class="muted">Verifică în ordine: ce amenință adversarul? Ce piese ale tale sunt neapărate? Ai vreun șah, vreo captură sau vreun atac?</p>` });
+  pushFeed({ kind: 'note', mood: 'neutral', html: `<p>OK, try something other than <b>${esc(e.san)}</b>.</p><p class="muted">Check in this order: what does your opponent threaten? Which of your pieces are undefended? Do you have a check, a capture or an attack?</p>` });
   setMood('neutral');
   refreshBoard([{ from: e.to, to: e.from }]);
   saveGame();
@@ -605,7 +622,7 @@ async function botTurn() {
   updateTools();
   renderActions();
   setMood('think');
-  setStatus('Se gândește', true);
+  setStatus('Thinking', true);
   renderPlayers();
   const fen = S.chess.fen();
   const t0 = performance.now();
@@ -620,7 +637,7 @@ async function botTurn() {
   const idx = S.history.length;
   const move = safeMove(S.chess, uciToObj(uci));
   if (!move) {
-    console.error('Mutare invalidă', uci);
+    console.error('Illegal move', uci);
     return;
   }
   const entry = {
@@ -628,7 +645,17 @@ async function botTurn() {
     fenBefore: fen, fenAfter: S.chess.fen(), move: { ...move },
   };
   S.history.push(entry);
-  const ex = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.map((h) => h.san)) });
+  // If I announced a stronger reply after your mistake and play something else, I say so.
+  const prevUser = S.history[idx - 1];
+  // Only when the move I chose is clearly weaker than the one I announced (not just a different way to win).
+  const announced = prevUser?.by === 'user' && BAD.has(prevUser.cls) ? prevUser.postLine : null;
+  const scoreOf = (u) => res?.lines.find((l) => l.move === u)?.score;
+  const chosenScore = scoreOf(uci);
+  const bestScore = announced && (scoreOf(announced.move) || announced.score);
+  const missedRefutation = announced?.move && announced.move !== uci && bestScore
+    && (!chosenScore || moverWin(move.color, bestScore) - moverWin(move.color, chosenScore) >= 10)
+    ? uciToSan(fen, announced.move) : null;
+  const ex = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.map((h) => h.san)), missedRefutation });
   entry.explanation = ex.html;
   const item = pushFeed({ kind: 'coach', ply: idx, san: move.san, html: ex.html, mood: ex.mood });
   moveSound(move);
@@ -637,7 +664,7 @@ async function botTurn() {
   refreshBoard(animFor(move));
   if (gameOverCheck()) return;
 
-  // Amenințarea: ce aș juca dacă aș muta din nou? (pusă în coadă înaintea analizei pentru tine)
+  // The threat: what would I play if I could move again? (queued before your analysis)
   if (!S.chess.inCheck()) {
     const flipped = flipTurn(entry.fenAfter);
     entry.threatPromise = analyzer.analyze(flipped, { depth: 10, multipv: 1, movetime: 2000 }).then((t) => {
@@ -646,7 +673,7 @@ async function botTurn() {
       entry.threat = { fen: flipped, line: t.lines[0] };
       const info = settings.threats ? threatInfo(flipped, t.lines[0], move.color) : null;
       if (info) {
-        const again = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.slice(0, idx + 1).map((h) => h.san)), threat: info });
+        const again = explainCoachMove({ fenBefore: fen, move, ctx: ctxFor(idx, move.color), bookName: bookLookup(S.history.slice(0, idx + 1).map((h) => h.san)), threat: info, missedRefutation });
         entry.explanation = again.html;
         Object.assign(item, { html: again.html, mood: 'smug' });
         updateFeed(item);
@@ -666,33 +693,49 @@ function gameOverCheck() {
   let reason;
   if (c.isCheckmate()) {
     result = c.turn() === S.userColor ? 'lose' : 'win';
-    reason = 'Șah mat';
+    reason = 'Checkmate';
   } else {
     result = 'draw';
-    if (c.isStalemate()) reason = 'Pat';
-    else if (c.isThreefoldRepetition()) reason = 'Repetarea poziției';
-    else if (c.isInsufficientMaterial()) reason = 'Material insuficient';
-    else reason = 'Regula celor 50 de mutări';
+    if (c.isStalemate()) reason = 'Stalemate';
+    else if (c.isThreefoldRepetition()) reason = 'Threefold repetition';
+    else if (c.isInsufficientMaterial()) reason = 'Insufficient material';
+    else reason = '50-move rule';
   }
   endGame(result, reason);
   return true;
+}
+
+/** A move whose analysis was interrupted (resign, new game) must not stay as "…" forever. */
+function settlePending() {
+  for (const e of S.history) {
+    if (!e.pending) continue;
+    e.pending = false;
+    e.explanation = '<p class="muted">Analysis stopped.</p>';
+  }
+  for (const it of S.feed) {
+    if (!it.pending) continue;
+    it.pending = false;
+    it.html = '<p class="muted">Analysis stopped.</p>';
+    updateFeed(it);
+  }
 }
 
 function endGame(result, reason) {
   if (S.phase === 'over') return;
   S.phase = 'over';
   S.result = { result, reason };
+  settlePending();
   updateTools();
   const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
-  setMood(mood, 'Partidă încheiată');
+  setMood(mood, 'Game over');
   pushFeed({ kind: 'note', mood, html: `<p><b>${esc(reason)}.</b> ${V.end(result)}</p>` });
   setActions([
-    { label: 'Rezumatul partidei', on: showSummary },
-    { label: 'Partidă nouă', cls: 'accent', on: openSetup },
+    { label: 'Game summary', on: showSummary },
+    { label: 'New game', cls: 'accent', on: openSetup },
   ]);
   refreshBoard();
   tone(result);
-  localStorage.removeItem('tabiya.game.v2');
+  localStorage.removeItem('tabiya.game.v3');
   setTimeout(showSummary, 900);
 }
 
@@ -710,7 +753,7 @@ function showSummary() {
   const { result, reason } = S.result;
   const you = stats('user');
   const coach = stats('coach');
-  const title = result === 'win' ? 'Ai câștigat!' : result === 'lose' ? 'Tabiya a câștigat' : 'Remiză';
+  const title = result === 'win' ? 'You won!' : result === 'lose' ? 'Tabiya won' : 'Draw';
   const fmt = (a) => (a === null ? '–' : `${a.toFixed(1)}%`);
   const rows = CLASS_ORDER.filter((k) => you.counts[k] || coach.counts[k]).map((k) => {
     const info = CLASS_INFO[k];
@@ -722,16 +765,16 @@ function showSummary() {
     <div class="sum-head"><div class="setup-face">${faceSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
     <div class="sum-quote">${V.end(result)}</div>
     <div class="acc-row">
-      <div class="acc me"><div class="v">${fmt(you.acc)}</div><div class="l">Precizia ta</div></div>
-      <div class="acc"><div class="v">${fmt(coach.acc)}</div><div class="l">Precizia lui Tabiya</div></div>
+      <div class="acc me"><div class="v">${fmt(you.acc)}</div><div class="l">Your accuracy</div></div>
+      <div class="acc"><div class="v">${fmt(coach.acc)}</div><div class="l">Tabiya's accuracy</div></div>
     </div>
-    <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">Tu</span><span class="n">Tabiya</span></div>${rows}</div>
-    ${moments.length ? `<div class="moments"><h3>Momente de revăzut</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:#fff;font:800 10px Sora">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
+    <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">You</span><span class="n">Tabiya</span></div>${rows}</div>
+    ${moments.length ? `<div class="moments"><h3>Moments to review</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:#fff;font:800 10px Sora">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
     <div class="modal-actions">
-      <button class="btn ghost" id="sum-pgn">Copiază PGN</button>
-      <button class="btn" id="sum-review">Revezi partida</button>
-      <button class="btn" id="sum-rematch">Revanșă</button>
-      <button class="btn accent" id="sum-new">Partidă nouă</button>
+      <button class="btn ghost" id="sum-pgn">Copy PGN</button>
+      <button class="btn" id="sum-review">Review game</button>
+      <button class="btn" id="sum-rematch">Rematch</button>
+      <button class="btn accent" id="sum-new">New game</button>
     </div>`;
   $('summary').classList.remove('hidden');
   const close = () => $('summary').classList.add('hidden');
@@ -742,7 +785,7 @@ function showSummary() {
   $('sum-new').onclick = () => { close(); openSetup(); };
 }
 
-// ================================================================ unelte
+// ================================================================ tools
 function takeback() {
   if (S.phase === 'decide') return retry();
   if (!['user', 'over'].includes(S.phase)) return;
@@ -770,7 +813,7 @@ function takeback() {
   S.result = null;
   const last = [...S.history].reverse().find((e) => e.evalAfter);
   S.evalScore = last?.evalAfter || { cp: 20 };
-  pushFeed({ kind: 'note', mood: 'neutral', html: '<p>Am luat mutarea înapoi. E rândul tău, gândește-te bine!</p>' });
+  pushFeed({ kind: 'note', mood: 'neutral', html: '<p>Move taken back. Your turn, think it over!</p>' });
   setActions([]);
   setMood('neutral');
   refreshBoard(true);
@@ -782,9 +825,9 @@ async function hint() {
   if (S.phase !== 'user' || S.view !== null) return;
   const gen = S.gen;
   const fen = S.chess.fen();
-  setStatus('Caută un indiciu', true);
+  setStatus('Looking for a hint', true);
   const pre = await preAnalysis(fen);
-  setStatus('E rândul tău');
+  setStatus('Your move');
   if (gen !== S.gen || S.chess.fen() !== fen || !pre?.lines.length) return;
   S.hint = Math.min(2, S.hint + 1);
   const line = pre.lines[0];
@@ -795,7 +838,7 @@ async function hint() {
     board.setArrows(S.arrows);
   }
   const ctx = ctxFor(S.history.length, S.userColor);
-  pushFeed({ kind: 'note', mood: 'think', html: hintText(fen, line, S.hint, ctx) + (S.hint === 1 ? '<p class="muted">Mai apasă o dată pe Indiciu ca să vezi mutarea.</p>' : '') });
+  pushFeed({ kind: 'note', mood: 'think', html: hintText(fen, line, S.hint, ctx) + (S.hint === 1 ? '<p class="muted">Press Hint again to see the move.</p>' : '') });
 }
 
 function enterView(i) {
@@ -833,10 +876,10 @@ function navStep(d) {
 function buildPGN() {
   const c = new Chess();
   const res = S.result ? (S.result.result === 'draw' ? '1/2-1/2' : (S.result.result === 'win') === (S.userColor === 'w') ? '1-0' : '0-1') : '*';
-  c.setHeader('Event', 'Partidă cu Tabiya');
+  c.setHeader('Event', 'Game with Tabiya');
   c.setHeader('Date', new Date().toLocaleDateString('sv').replaceAll('-', '.'));
-  c.setHeader('White', S.userColor === 'w' ? 'Tu' : `Tabiya (${ratingLabel(S.rating)})`);
-  c.setHeader('Black', S.userColor === 'b' ? 'Tu' : `Tabiya (${ratingLabel(S.rating)})`);
+  c.setHeader('White', S.userColor === 'w' ? 'You' : `Tabiya (${ratingLabel(S.rating)})`);
+  c.setHeader('Black', S.userColor === 'b' ? 'You' : `Tabiya (${ratingLabel(S.rating)})`);
   c.setHeader('Result', res);
   for (const e of S.history) c.move(e.san);
   return `${c.pgn()}${res === '*' ? '' : ` ${res}`}`.replace(/ (1-0|0-1|1\/2-1\/2|\*) (1-0|0-1|1\/2-1\/2)$/, ' $2');
@@ -846,9 +889,9 @@ async function copyPGN() {
   const pgn = buildPGN();
   try {
     await navigator.clipboard.writeText(pgn);
-    toast('PGN copiat în clipboard');
+    toast('PGN copied to clipboard');
   } catch {
-    prompt('Copiază PGN-ul:', pgn);
+    prompt('Copy the PGN:', pgn);
   }
 }
 
@@ -861,7 +904,7 @@ function toast(text) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
 }
 
-// ================================================================ salvare
+// ================================================================ saving
 function saveGame() {
   if (!S.started || S.phase === 'over') return;
   const data = {
@@ -870,16 +913,16 @@ function saveGame() {
     feed: S.feed.filter((f) => !f.pending && !f.transient),
   };
   try {
-    localStorage.setItem('tabiya.game.v2', JSON.stringify(data));
+    localStorage.setItem('tabiya.game.v3', JSON.stringify(data));
   } catch {
-    /* spațiu plin: nu salvăm */
+    /* storage full: skip saving */
   }
 }
 
 function restoreGame() {
   let data;
   try {
-    data = JSON.parse(localStorage.getItem('tabiya.game.v2') || 'null');
+    data = JSON.parse(localStorage.getItem('tabiya.game.v3') || 'null');
   } catch {
     return false;
   }
@@ -899,7 +942,7 @@ function restoreGame() {
   board.setOrientation(S.userColor);
   renderCoachCard();
   setMood('happy');
-  pushFeed({ kind: 'note', mood: 'happy', transient: true, html: '<p>Am reluat partida de unde ai rămas.</p>' });
+  pushFeed({ kind: 'note', mood: 'happy', transient: true, html: '<p>Picked up the game where you left off.</p>' });
   setActions([]);
   refreshBoard();
   if (gameOverCheck()) return true;
@@ -910,7 +953,7 @@ function restoreGame() {
   return true;
 }
 
-// ================================================================ ferestre
+// ================================================================ dialogs
 function openSetup() {
   const slider = $('r-slider');
   const sync = () => {
@@ -1000,19 +1043,19 @@ function setupUI() {
     const btn = $('btn-resign');
     if (!btn.classList.contains('armed')) {
       btn.classList.add('armed');
-      btn.querySelector('span').textContent = 'Sigur?';
-      toast('Apasă încă o dată pe Abandon ca să confirmi');
-      setTimeout(() => { btn.classList.remove('armed'); btn.querySelector('span').textContent = 'Abandon'; }, 3000);
+      btn.querySelector('span').textContent = 'Sure?';
+      toast('Press Resign again to confirm');
+      setTimeout(() => { btn.classList.remove('armed'); btn.querySelector('span').textContent = 'Resign'; }, 3000);
       return;
     }
     btn.classList.remove('armed');
-    btn.querySelector('span').textContent = 'Abandon';
+    btn.querySelector('span').textContent = 'Resign';
     $('toast').classList.add('hidden');
     {
       S.gen++;
       analyzer.cancelAll();
       botEngine.cancelAll();
-      endGame('lose', 'Abandon');
+      endGame('lose', 'Resignation');
     }
   };
   document.addEventListener('keydown', (e) => {

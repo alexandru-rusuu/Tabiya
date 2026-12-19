@@ -1,8 +1,8 @@
-// Tabla: randare, click & drag, animații, săgeți, insigne de clasificare.
+// The board: rendering, click & drag, animations, arrows, classification badges.
 import { CLASS_INFO } from './analysis.js';
 
 const FILES = 'abcdefgh';
-export let PIECE_SET = 'staunty';
+export let PIECE_SET = 'cburnett';
 export const setPieceSet = (s) => (PIECE_SET = s);
 export const pieceSrc = (color, type, set = PIECE_SET) => `assets/pieces/${set}/${color}${type.toUpperCase()}.svg`;
 export const pieceImg = (color, type, set) => `<img src="${pieceSrc(color, type, set)}" alt="" draggable="false" decoding="sync">`;
@@ -97,7 +97,7 @@ export class Board {
     this.render();
   }
 
-  /** anim: true (sau o listă nevidă) = animează trecerea de la poziția veche la cea nouă */
+  /** anim: true (or a non-empty list) = animate from the old position to the new one */
   setPosition(fen, { lastMove = null, checkSq = null, anim = false } = {}) {
     const old = this.pieces;
     this.pieces = parseFen(fen);
@@ -110,7 +110,7 @@ export class Board {
     if (this.animate && want && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.transition(old, this.pieces, Array.isArray(anim) ? anim : []);
   }
 
-  /** Potrivește piesele dispărute cu cele apărute și le mută lin; capturile se estompează. */
+  /** Match vanished pieces with appeared ones and slide them; captured pieces fade out. */
   transition(old, now, hints) {
     const key = (p) => p && p.color + p.type;
     const gone = [];
@@ -120,14 +120,14 @@ export class Board {
       if (old[sq]) gone.push({ sq, p: old[sq] });
       if (now[sq]) came.push({ sq, p: now[sq] });
     }
-    if (gone.length + came.length > 24) return; // salt mare (partidă nouă): fără animație
+    if (gone.length + came.length > 24) return; // big jump (new game): no animation
     const dist = (a, b) => {
       const [ax, ay] = this.pos(a);
       const [bx, by] = this.pos(b);
       return Math.hypot(ax - bx, ay - by);
     };
     const moves = [];
-    // întâi indiciile (rocadă, mutarea jucată), apoi cea mai apropiată piesă de același fel
+    // hints first (castling, the move played), then the nearest piece of the same kind
     for (const h of hints) {
       const g = gone.findIndex((x) => x.sq === h.from);
       const c = came.findIndex((x) => x.sq === h.to);
@@ -177,7 +177,7 @@ export class Board {
         el.style.willChange = '';
       };
     }
-    // piesele capturate rămân o clipă și se estompează când sosește atacatorul
+    // captured pieces linger and fade as the attacker arrives
     for (const g of gone) {
       const fx = document.createElement('div');
       fx.className = 'fx-piece';
@@ -198,7 +198,7 @@ export class Board {
     }
   }
 
-  /** Piesa lăsată pe o căsuță ilegală se întoarce lin la locul ei. */
+  /** A piece dropped on an illegal square slides back home. */
   snapBack(sq, x, y) {
     const el = this.cells[sq]?.querySelector('.pc');
     if (!el || !this.animate) return;

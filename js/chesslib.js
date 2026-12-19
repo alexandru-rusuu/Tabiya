@@ -1,4 +1,4 @@
-// Utilitare de poziție folosite de clasificare și de explicații.
+// Position helpers used by classification and explanations.
 import { Chess } from '../vendor/chess.js';
 
 export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -51,7 +51,7 @@ export function flipTurn(fen) {
   return parts.join(' ');
 }
 
-/** Numărul de mutări legale ale lui `color` (null dacă nu se poate calcula). */
+/** Number of legal moves for `color` (null if it can't be computed). */
 export function mobility(chess, color) {
   if (chess.turn() === color) return chess.moves().length;
   if (chess.inCheck()) return null;
@@ -62,7 +62,7 @@ export function mobility(chess, color) {
   }
 }
 
-/** Cât material se pierde dacă piesa de pe `sq` e capturată (estimare pe o captură). */
+/** How much material is lost if the piece on `sq` is captured (one-capture estimate). */
 export function hangingLoss(chess, sq) {
   const pc = chess.get(sq);
   if (!pc || pc.type === 'k') return 0;
@@ -82,7 +82,7 @@ export function hangingLoss(chess, sq) {
   return Math.max(0, v - minA);
 }
 
-/** Piesele lui `color` atacate de piesa de pe `from` (geometric). */
+/** `color`'s pieces attacked by the piece on `from` (geometric). */
 export function attackedBy(chess, from) {
   const p = chess.get(from);
   if (!p) return [];
@@ -90,7 +90,7 @@ export function attackedBy(chess, from) {
   return pieces(chess, opp).filter((t) => chess.attackers(t.square, p.color).includes(from));
 }
 
-/** Legături (pin) și frigări (skewer) create de piesele lungi ale lui `color`. */
+/** Pins and skewers created by `color`'s sliding pieces. */
 export function linePressure(chess, color) {
   const out = [];
   for (const p of pieces(chess, color)) {
@@ -167,9 +167,9 @@ export function isOutpost(chess, sq, color) {
 export function phase(chess) {
   const nonPawn = pieces(chess).filter((p) => 'nbrq'.includes(p.type)).reduce((s, p) => s + VAL[p.type], 0);
   const moveNo = Number(chess.fen().split(' ')[5]);
-  if (nonPawn <= 26) return 'final';
-  if (moveNo <= 10) return 'deschidere';
-  return 'mijloc';
+  if (nonPawn <= 26) return 'endgame';
+  if (moveNo <= 10) return 'opening';
+  return 'middlegame';
 }
 
 export function undeveloped(chess, color) {
@@ -178,7 +178,7 @@ export function undeveloped(chess, color) {
   return pieces(chess, color).filter((p) => (p.type === 'n' || p.type === 'b') && p.square[1] === rank && home[p.type].includes(p.square[0])).length;
 }
 
-/** Pionii din fața regelui rocat (scutul). */
+/** The pawns in front of the castled king (its shield). */
 export function shieldPawns(chess, color) {
   const k = findKing(chess, color);
   if (!k) return [];
@@ -198,7 +198,7 @@ export function shieldPawns(chess, color) {
   return out;
 }
 
-/** Regele pe ultima linie fără căsuțe de scăpare în fața lui? */
+/** Is the king on the back rank with no escape squares in front of it? */
 export function backRankWeak(chess, color) {
   const k = findKing(chess, color);
   if (!k) return false;
@@ -219,7 +219,7 @@ export function knightJumps(sq) {
   return KNIGHT.map(([df, dr]) => toSq(fileOf(sq) + df, rankOf(sq) + dr)).filter(Boolean);
 }
 
-/** Numele tiparului de mat (poziția de după mat). */
+/** The name of the mate pattern (position after the mate). */
 export function matePattern(after, mateMove) {
   const loser = after.turn();
   const k = findKing(after, loser);
@@ -236,15 +236,15 @@ export function matePattern(after, mateMove) {
     const p = after.get(sq);
     return p && p.color === loser;
   });
-  if (mateMove.piece === 'n' && ownBlock) return 'înăbușit';
+  if (mateMove.piece === 'n' && ownBlock) return 'smothered mate';
   const homeRank = loser === 'w' ? 0 : 7;
-  if ((mateMove.piece === 'r' || mateMove.piece === 'q') && rankOf(k) === homeRank && rankOf(mateMove.to) === homeRank) return 'pe ultima linie';
-  if (mateMove.piece === 'q' && around.includes(mateMove.to)) return 'cu dama lipită de rege';
-  if (mateMove.piece === 'p') return 'cu pionul';
+  if ((mateMove.piece === 'r' || mateMove.piece === 'q') && rankOf(k) === homeRank && rankOf(mateMove.to) === homeRank) return 'back-rank mate';
+  if (mateMove.piece === 'q' && around.includes(mateMove.to)) return 'queen mate next to the king';
+  if (mateMove.piece === 'p') return 'pawn mate';
   return '';
 }
 
-/** Joacă o variantă și returnează mutările verbose. */
+/** Play out a line and return the verbose moves. */
 export function simulatePV(fen, pv, maxPlies = 8) {
   const c = new Chess(fen);
   const moves = [];
@@ -256,7 +256,7 @@ export function simulatePV(fen, pv, maxPlies = 8) {
   return moves;
 }
 
-/** Bilanț material pentru `color` de-a lungul variantei, tăiat într-un punct liniștit. */
+/** Material balance for `color` along the line, cut at a quiet point. */
 export function materialOutcome(fen, pv, color, maxPlies = 7) {
   const moves = simulatePV(fen, pv, maxPlies);
   const lost = [];
@@ -284,7 +284,7 @@ export function materialOutcome(fen, pv, color, maxPlies = 7) {
       if (!(next.captured || next.promotion)) snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted };
       return;
     }
-    // Varianta se termină cu o captură: dacă piesa poate fi luată înapoi, nu e un câștig sigur.
+    // The line ends on a capture: if the piece can be taken back, it is not a sure gain.
     if (m.captured && i > 0) {
       const after = new Chess(m.after);
       if (after.moves({ verbose: true }).some((x) => x.to === m.to)) return;
@@ -294,7 +294,7 @@ export function materialOutcome(fen, pv, color, maxPlies = 7) {
   return { ...snap, moves };
 }
 
-/** Elimină schimburile egale din două liste de piese. */
+/** Cancel out equal trades between two lists of pieces. */
 export function netPieces(gained, lost) {
   const g = [...gained];
   const l = [];
