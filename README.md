@@ -1,6 +1,6 @@
 # Tabiya: șah cu o antrenoare care îți explică tot
 
-Joci șah cu **Tabiya**, o bufniță-profesor care joacă la ratingul pe care îl alegi, de la **250 la 3200**. **Stockfish** rulează direct în browser, analizează fiecare mutare, iar Tabiya îți spune cât de bună a fost și **de ce**.
+Joci șah cu **Tabiya**, un pion cu personalitate care joacă la ratingul pe care îl alegi, de la **250 la 3200**. **Stockfish** rulează direct în browser, analizează fiecare mutare, iar Tabiya îți spune cât de bună a fost și **de ce**.
 
 ## Ce face
 
@@ -50,10 +50,11 @@ Scurtături de tastatură: `←` și `→` pentru revizuire, `H` pentru indiciu,
 | `js/chesslib.js` | Utilitare de poziție: piese atacate, legări, structura de pioni, simularea variantelor, bilanț material |
 | `js/motifs.js` | Recunoașterea motivelor tactice și poziționale ale unei mutări |
 | `js/explain.js` | Textele în română: explicații, amenințări, indicii, lecții |
-| `js/tabiya.js` | Personajul: parametrii de joc pe rating, tonul vocii, bufnița SVG cu stările ei |
+| `js/tabiya.js` | Personajul: parametrii de joc pe rating, tonul vocii, portretul SVG cu expresiile lui |
 | `js/bot.js` | Cum alege Tabiya mutarea (MultiPV + alegere ponderată + greșeli „omenești”) |
 | `js/openings.js` | Carte de deschideri cu nume, pentru mutările „de teorie” |
-| `js/board.js` | Tabla: click și drag, animații, săgeți, insigne |
+| `js/board.js` | Tabla: click și drag, animații (fiecare piesă alunecă la locul ei, capturile se estompează), săgeți, insigne |
+| `js/sound.js` | Sunete sintetizate: lemn pe lemn pentru mutări, impact dublu la captură, clopoțel la șah, marimbă pentru momentele importante |
 | `js/main.js` | Fluxul jocului și interfața |
 
 **Clasificarea** compară procentul de câștig după cea mai bună mutare cu cel după mutarea ta (formula de la lichess). Pragurile:

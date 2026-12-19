@@ -5,7 +5,7 @@ const FILES = 'abcdefgh';
 export let PIECE_SET = 'staunty';
 export const setPieceSet = (s) => (PIECE_SET = s);
 export const pieceSrc = (color, type, set = PIECE_SET) => `assets/pieces/${set}/${color}${type.toUpperCase()}.svg`;
-export const pieceImg = (color, type, set) => `<img src="${pieceSrc(color, type, set)}" alt="" draggable="false">`;
+export const pieceImg = (color, type, set) => `<img src="${pieceSrc(color, type, set)}" alt="" draggable="false" decoding="sync">`;
 
 export function parseFen(fen) {
   const map = {};
@@ -97,30 +97,117 @@ export class Board {
     this.render();
   }
 
-  /** anim: [{from, to}] piese de animat de la `from` la `to` */
-  setPosition(fen, { lastMove = null, checkSq = null, anim = [] } = {}) {
+  /** anim: true (sau o listă nevidă) = animează trecerea de la poziția veche la cea nouă */
+  setPosition(fen, { lastMove = null, checkSq = null, anim = false } = {}) {
+    const old = this.pieces;
     this.pieces = parseFen(fen);
     this.lastMove = lastMove;
     this.checkSq = checkSq;
     this.selected = null;
     this.targetSqs = [];
     this.render();
-    if (this.animate && anim.length) this.play(anim);
+    const want = anim === true || (Array.isArray(anim) && anim.length);
+    if (this.animate && want && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.transition(old, this.pieces, Array.isArray(anim) ? anim : []);
   }
 
-  play(anim) {
-    for (const { from, to } of anim) {
+  /** Potrivește piesele dispărute cu cele apărute și le mută lin; capturile se estompează. */
+  transition(old, now, hints) {
+    const key = (p) => p && p.color + p.type;
+    const gone = [];
+    const came = [];
+    for (const sq of new Set([...Object.keys(old), ...Object.keys(now)])) {
+      if (key(old[sq]) === key(now[sq])) continue;
+      if (old[sq]) gone.push({ sq, p: old[sq] });
+      if (now[sq]) came.push({ sq, p: now[sq] });
+    }
+    if (gone.length + came.length > 24) return; // salt mare (partidă nouă): fără animație
+    const dist = (a, b) => {
+      const [ax, ay] = this.pos(a);
+      const [bx, by] = this.pos(b);
+      return Math.hypot(ax - bx, ay - by);
+    };
+    const moves = [];
+    // întâi indiciile (rocadă, mutarea jucată), apoi cea mai apropiată piesă de același fel
+    for (const h of hints) {
+      const g = gone.findIndex((x) => x.sq === h.from);
+      const c = came.findIndex((x) => x.sq === h.to);
+      if (g < 0 || c < 0) continue;
+      moves.push({ from: h.from, to: h.to });
+      gone.splice(g, 1);
+      came.splice(c, 1);
+    }
+    for (let i = came.length - 1; i >= 0; i--) {
+      const c = came[i];
+      let best = -1;
+      let bd = Infinity;
+      gone.forEach((g, j) => {
+        const same = key(g.p) === key(c.p) || (g.p.type === 'p' && g.p.color === c.p.color && /[18]/.test(c.sq[1]));
+        if (same && dist(g.sq, c.sq) < bd) {
+          bd = dist(g.sq, c.sq);
+          best = j;
+        }
+      });
+      if (best < 0) continue;
+      moves.push({ from: gone[best].sq, to: c.sq });
+      gone.splice(best, 1);
+      came.splice(i, 1);
+    }
+    const size = this.grid.getBoundingClientRect().width / 8;
+    let longest = 0;
+    for (const { from, to } of moves) {
       const el = this.cells[to]?.querySelector('.pc');
       if (!el) continue;
       const [fx, fy] = this.pos(from);
       const [tx, ty] = this.pos(to);
+      const d = Math.hypot(fx - tx, fy - ty);
+      const duration = Math.round(150 + 45 * Math.sqrt(d));
+      longest = Math.max(longest, duration);
       el.style.zIndex = 5;
+      el.style.willChange = 'transform';
+      el.getAnimations().forEach((x) => x.cancel());
       const a = el.animate(
-        [{ transform: `translate(${(fx - tx) * 100}%, ${(fy - ty) * 100}%)` }, { transform: 'none' }],
-        { duration: 190, easing: 'cubic-bezier(.25,.8,.3,1)' },
+        [
+          { transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px)` },
+          { transform: 'translate(0, 0)' },
+        ],
+        { duration, easing: 'cubic-bezier(.2, .8, .25, 1)' },
       );
-      a.onfinish = () => (el.style.zIndex = '');
+      a.onfinish = a.oncancel = () => {
+        el.style.zIndex = '';
+        el.style.willChange = '';
+      };
     }
+    // piesele capturate rămân o clipă și se estompează când sosește atacatorul
+    for (const g of gone) {
+      const fx = document.createElement('div');
+      fx.className = 'fx-piece';
+      const [x, y] = this.pos(g.sq);
+      fx.style.left = `${x * 12.5}%`;
+      fx.style.top = `${y * 12.5}%`;
+      fx.innerHTML = pieceImg(g.p.color, g.p.type);
+      this.el.appendChild(fx);
+      const a = fx.animate(
+        [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1)', offset: 0.55 }, { opacity: 0, transform: 'scale(.82)' }],
+        { duration: Math.max(longest, 200) + 60, easing: 'ease-in' },
+      );
+      a.onfinish = a.oncancel = () => fx.remove();
+    }
+    for (const c of came) {
+      const el = this.cells[c.sq]?.querySelector('.pc');
+      el?.animate([{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+    }
+  }
+
+  /** Piesa lăsată pe o căsuță ilegală se întoarce lin la locul ei. */
+  snapBack(sq, x, y) {
+    const el = this.cells[sq]?.querySelector('.pc');
+    if (!el || !this.animate) return;
+    const r = el.getBoundingClientRect();
+    const dx = x - (r.left + r.width / 2);
+    const dy = y - (r.top + r.height / 2);
+    el.style.zIndex = 5;
+    const a = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], { duration: 180, easing: 'cubic-bezier(.2, .8, .25, 1)' });
+    a.onfinish = a.oncancel = () => (el.style.zIndex = '');
   }
 
   setBadge(badge) {
@@ -263,5 +350,6 @@ export class Board {
     }
     if (sq !== d.from) this.clearSelection();
     else this.render();
+    if (sq !== d.from) this.snapBack(d.from, e.clientX, e.clientY);
   }
 }

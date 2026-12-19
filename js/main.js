@@ -10,7 +10,8 @@ import { flipTurn, findKing } from './chesslib.js';
 import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText } from './explain.js';
 import { bookLookup } from './openings.js';
 import { chooseBotMove } from './bot.js';
-import { owlSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
+import { Sounds } from './sound.js';
+import { faceSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 
 const SF_URL = 'vendor/stockfish/stockfish-19-lite-single.js';
 const START_FEN = new Chess().fen();
@@ -62,8 +63,8 @@ let V = voice(1200);
 // ================================================================ pornire
 async function boot() {
   applyLook();
-  $('loading-owl').innerHTML = owlSVG('think');
-  $('brand-owl').innerHTML = owlSVG('happy');
+  $('loading-face').innerHTML = faceSVG('think');
+  $('brand-face').innerHTML = faceSVG('happy', { small: true });
   board = new Board($('board'), { canSelect, targets, onMove: onBoardMove });
   board.setPosition(START_FEN);
   applyLook();
@@ -104,7 +105,7 @@ function applyLook() {
 
 function setMood(mood, status) {
   S.mood = mood;
-  $('coach-portrait').innerHTML = owlSVG(mood);
+  $('coach-portrait').innerHTML = faceSVG(mood);
   if (status !== undefined) setStatus(status);
 }
 
@@ -227,7 +228,7 @@ function renderPlayers() {
     const el = $(id);
     el.className = `player${on ? ' on' : ''}`;
     el.innerHTML = `
-      <div class="pav">${isUser ? `<img src="${pieceSrc(color, 'k')}" alt="" style="width:80%">` : owlSVG(S.mood)}</div>
+      <div class="pav">${isUser ? `<img src="${pieceSrc(color, 'k')}" alt="" style="width:80%">` : faceSVG(S.mood, { small: true })}</div>
       <div>
         <div class="pname">${isUser ? 'Tu' : 'Tabiya'}<small>${isUser ? (color === 'w' ? 'albele' : 'negrele') : ratingLabel(S.rating)}</small></div>
         <div class="caps">${caps.map((t) => pieceImg(opp, t)).join('')}${adv > 0 ? `<span class="adv">+${adv}</span>` : ''}</div>
@@ -305,7 +306,7 @@ function feedHTML(it) {
     ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analizez…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
     : '';
   const cls = ['msg', it.kind === 'coach' ? 'coach-move' : '', it.ply != null ? 'click' : '', it.retracted ? 'retracted' : ''].join(' ');
-  return `<div class="${cls}" data-id="${it.id}"><div class="mav">${owlSVG(it.mood || 'neutral')}</div><div class="mbody">${head}${it.html}</div></div>`;
+  return `<div class="${cls}" data-id="${it.id}"><div class="mav">${faceSVG(it.mood || 'neutral', { small: true })}</div><div class="mbody">${head}${it.html}</div></div>`;
 }
 
 function renderFeed() {
@@ -384,54 +385,21 @@ function updateTools() {
 }
 
 // ================================================================ sunet
-let actx;
-function tone(type) {
-  if (!settings.sound) return;
-  try {
-    actx = actx || new AudioContext();
-    const t = actx.currentTime;
-    const click = (freq, dur, vol) => {
-      const len = Math.floor(actx.sampleRate * dur);
-      const buf = actx.createBuffer(1, len, actx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-      const src = actx.createBufferSource();
-      src.buffer = buf;
-      const f = actx.createBiquadFilter();
-      f.type = 'bandpass';
-      f.frequency.value = freq;
-      f.Q.value = 1.2;
-      const g = actx.createGain();
-      g.gain.value = vol;
-      src.connect(f).connect(g).connect(actx.destination);
-      src.start(t);
-    };
-    const note = (freq, at, dur, vol = 0.08) => {
-      const o = actx.createOscillator();
-      const g = actx.createGain();
-      o.type = 'sine';
-      o.frequency.value = freq;
-      g.gain.setValueAtTime(vol, t + at);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
-      o.connect(g).connect(actx.destination);
-      o.start(t + at);
-      o.stop(t + at + dur + 0.02);
-    };
-    if (type === 'move') click(1700, 0.05, 0.9);
-    else if (type === 'capture') { click(900, 0.09, 1.3); note(140, 0, 0.12, 0.12); }
-    else if (type === 'check') { click(1500, 0.05, 0.8); note(660, 0.02, 0.12); note(880, 0.1, 0.16); }
-    else if (type === 'great') { note(784, 0, 0.18); note(988, 0.08, 0.18); note(1319, 0.16, 0.3); }
-    else if (type === 'bad') { note(330, 0, 0.18, 0.06); note(262, 0.12, 0.3, 0.06); }
-    else if (type === 'end') { note(523, 0, 0.3); note(659, 0.12, 0.3); note(784, 0.24, 0.5); }
-  } catch {
-    /* fără sunet */
-  }
-}
-const moveSound = (m) => tone(m.san.includes('+') || m.san.includes('#') ? 'check' : m.captured ? 'capture' : 'move');
+const sfx = new Sounds();
+const tone = (type) => {
+  sfx.enabled = settings.sound;
+  sfx.play(type);
+};
+const moveSound = (m, volume) => {
+  sfx.enabled = settings.sound;
+  if (volume) sfx.play(m.captured ? 'capture' : m.flags.includes('k') || m.flags.includes('q') ? 'castle' : 'move', { volume });
+  else sfx.move(m);
+};
 
 // ================================================================ partida
 function startGame() {
   S.gen++;
+  tone('start');
   analyzer.cancelAll();
   botEngine.cancelAll();
   S.rating = settings.rating;
@@ -723,7 +691,7 @@ function endGame(result, reason) {
     { label: 'Partidă nouă', cls: 'accent', on: openSetup },
   ]);
   refreshBoard();
-  tone('end');
+  tone(result);
   localStorage.removeItem('tabiya.game.v2');
   setTimeout(showSummary, 900);
 }
@@ -751,7 +719,7 @@ function showSummary() {
   const moments = S.history.map((e, i) => ({ e, i })).filter(({ e }) => e.by === 'user' && BAD.has(e.cls)).sort((a, b) => b.e.loss - a.e.loss).slice(0, 3);
   const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
   $('summary-box').innerHTML = `
-    <div class="sum-head"><div class="setup-owl">${owlSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
+    <div class="sum-head"><div class="setup-face">${faceSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
     <div class="sum-quote">${V.end(result)}</div>
     <div class="acc-row">
       <div class="acc me"><div class="v">${fmt(you.acc)}</div><div class="l">Precizia ta</div></div>
@@ -805,7 +773,7 @@ function takeback() {
   pushFeed({ kind: 'note', mood: 'neutral', html: '<p>Am luat mutarea înapoi. E rândul tău, gândește-te bine!</p>' });
   setActions([]);
   setMood('neutral');
-  refreshBoard();
+  refreshBoard(true);
   saveGame();
   userTurn();
 }
@@ -835,7 +803,8 @@ function enterView(i) {
   if (i >= S.history.length - 1 && S.view === null) return;
   const prev = S.view === null ? S.history.length - 1 : S.view;
   S.view = Math.max(-1, Math.min(S.history.length - 1, i));
-  const anim = S.view === prev + 1 && S.history[S.view] ? animFor(S.history[S.view].move) : [];
+  const anim = S.view === prev + 1 && S.history[S.view] ? animFor(S.history[S.view].move) : true;
+  if (S.view === prev + 1 && S.history[S.view]) moveSound(S.history[S.view].move, 0.55);
   updateTools();
   renderActions();
   refreshBoard(anim);
@@ -847,7 +816,7 @@ function exitView() {
   updateTools();
   renderActions();
   const lastI = S.history.length - 1;
-  refreshBoard(prev === lastI - 1 ? animFor(S.history[lastI]?.move) : []);
+  refreshBoard(prev === lastI - 1 ? animFor(S.history[lastI]?.move) : true);
   $('feed').scrollTop = $('feed').scrollHeight;
 }
 
@@ -950,7 +919,7 @@ function openSetup() {
     $('r-value').textContent = ratingLabel(r);
     $('r-tier').textContent = tierName(r);
     slider.style.setProperty('--pct', `${((r - RATING_MIN) / (RATING_MAX - RATING_MIN)) * 100}%`);
-    $('setup-owl').innerHTML = owlSVG(r < 900 ? 'happy' : r < 2000 ? 'neutral' : r < 2900 ? 'think' : 'smug');
+    $('setup-face').innerHTML = faceSVG(r < 900 ? 'happy' : r < 2000 ? 'neutral' : r < 2900 ? 'think' : 'smug');
     document.querySelectorAll('#r-presets .chip').forEach((c) => c.classList.toggle('sel', Number(c.dataset.v) === r));
   };
   slider.value = settings.rating;

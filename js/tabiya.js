@@ -1,4 +1,4 @@
-// Tabiya: personajul (o bufniță-profesor), forța de joc după rating și vocea ei.
+// Tabiya: personajul (un pion cu personalitate), forța de joc după rating și vocea ei.
 
 export const RATING_MIN = 250;
 export const RATING_MAX = 3200;
@@ -91,61 +91,40 @@ export function voice(rating) {
 }
 
 // ------------------------------------------------------------------ portretul
-// Lumina vine din stânga sus. Fiecare formă: bază, plan de umbră, margine luminată.
-const EYES = {
-  neutral: (x) => `<circle cx="${x}" cy="66" r="12" fill="#f2b445"/><circle cx="${x + 1}" cy="67" r="6.5" fill="#1d140f"/><circle cx="${x - 2}" cy="63" r="2.2" fill="#fff"/>`,
-  happy: (x) => `<path d="M${x - 11} 69 Q${x} 56 ${x + 11} 69" fill="none" stroke="#1d140f" stroke-width="4" stroke-linecap="round"/>`,
-  wow: (x) => `<circle cx="${x}" cy="65" r="14.5" fill="#f2b445"/><circle cx="${x}" cy="65" r="8" fill="#1d140f"/><circle cx="${x - 3}" cy="61" r="3" fill="#fff"/><circle cx="${x + 3}" cy="69" r="1.4" fill="#fff"/>`,
-  think: (x) => `<circle cx="${x}" cy="66" r="12" fill="#f2b445"/><circle cx="${x + 4}" cy="61" r="6" fill="#1d140f"/><circle cx="${x + 2}" cy="59" r="2" fill="#fff"/>`,
-  worried: (x) => `<circle cx="${x}" cy="67" r="11" fill="#f2b445"/><circle cx="${x}" cy="69" r="5" fill="#1d140f"/><circle cx="${x - 2}" cy="66" r="1.8" fill="#fff"/>`,
-  shock: (x) => `<circle cx="${x}" cy="65" r="14" fill="#fff8ec"/><circle cx="${x}" cy="65" r="4" fill="#1d140f"/>`,
-  smug: (x) => `<circle cx="${x}" cy="67" r="12" fill="#f2b445"/><circle cx="${x + 1}" cy="69" r="6" fill="#1d140f"/><path d="M${x - 13} 67 Q${x} 52 ${x + 13} 67 L${x + 13} 56 L${x - 13} 56Z" fill="#9b6a47"/><path d="M${x - 13} 67 Q${x} 61 ${x + 13} 67" fill="none" stroke="#5c3a24" stroke-width="2"/>`,
+// Tabiya e un pion: un cap rotund pe un trunchi simplu, cu o bandă în culoarea accentului.
+// Expresia stă în ochi și gură, ca să se citească și la 32px.
+const INK = '#14272a';
+const L = 64; // ochiul stâng
+const R = 96; // ochiul drept
+const EY = 60;
+
+const dot = (x, y, r = 5.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${INK}"/>`;
+const arc = (x, y, up = true) => `<path d="M${x - 7} ${y + (up ? 3 : -2)} Q${x} ${y + (up ? -6 : 6)} ${x + 7} ${y + (up ? 3 : -2)}" class="ln"/>`;
+const line = (x1, y1, x2, y2) => `<path d="M${x1} ${y1} L${x2} ${y2}" class="ln"/>`;
+
+const FACES = {
+  neutral: () => dot(L, EY) + dot(R, EY) + `<path d="M72 79 Q80 83 88 79" class="ln"/>`,
+  happy: () => arc(L, EY) + arc(R, EY) + `<path d="M70 76 Q80 87 90 76" class="ln"/>`,
+  wow: () => dot(L, EY - 1, 7) + dot(R, EY - 1, 7) + `<circle cx="${L - 2}" cy="${EY - 3}" r="2" fill="#fff"/><circle cx="${R - 2}" cy="${EY - 3}" r="2" fill="#fff"/>` +
+    `<path d="M71 75 Q80 74 89 75 Q88 88 80 88 Q72 88 71 75Z" fill="${INK}"/>`,
+  think: () => dot(L + 3, EY - 3) + dot(R + 3, EY - 3) + line(56, 48, 70, 47) + `<path d="M74 80 L88 78" class="ln"/>`,
+  worried: () => dot(L, EY + 1) + dot(R, EY + 1) + line(56, 52, 70, 47) + line(104, 52, 90, 47) + `<path d="M71 82 Q75 78 80 81 Q85 84 89 80" class="ln"/>`,
+  shock: () => `<circle cx="${L}" cy="${EY}" r="8" fill="#fff" stroke="${INK}" stroke-width="3.5"/><circle cx="${R}" cy="${EY}" r="8" fill="#fff" stroke="${INK}" stroke-width="3.5"/>` +
+    dot(L, EY, 2.8) + dot(R, EY, 2.8) + `<ellipse cx="80" cy="82" rx="5" ry="6.5" fill="${INK}"/>`,
+  smug: () => line(57, EY, 71, EY) + line(89, EY, 103, EY) + dot(L + 2, EY + 3, 3.6) + dot(R + 2, EY + 3, 3.6) + `<path d="M72 80 Q82 83 90 76" class="ln"/>`,
 };
 
-const BROWS = {
-  neutral: '',
-  happy: '',
-  wow: '<path d="M44 44 Q56 36 68 42" class="brow"/><path d="M92 42 Q104 36 116 44" class="brow"/>',
-  think: '<path d="M46 47 L68 47" class="brow"/><path d="M92 42 Q104 35 116 40" class="brow"/>',
-  worried: '<path d="M46 50 Q58 42 68 44" class="brow"/><path d="M92 44 Q102 42 114 50" class="brow"/>',
-  shock: '<path d="M44 42 Q56 34 68 40" class="brow"/><path d="M92 40 Q104 34 116 42" class="brow"/>',
-  smug: '<path d="M46 50 L68 52" class="brow"/><path d="M92 52 L114 50" class="brow"/>',
-};
-
-export function owlSVG(mood = 'neutral') {
-  const eyes = EYES[mood] || EYES.neutral;
-  const beakOpen = mood === 'shock' || mood === 'wow';
-  return `<svg viewBox="0 0 160 160" class="owl" role="img" aria-label="Tabiya">
-  <defs>
-    <clipPath id="owl-body"><path d="M28 160 C20 112 38 70 80 68 C122 70 140 112 132 160Z"/></clipPath>
-    <clipPath id="owl-head"><ellipse cx="80" cy="64" rx="52" ry="44"/></clipPath>
-  </defs>
-  <ellipse cx="80" cy="156" rx="54" ry="7" fill="#000" opacity=".18"/>
-  <path d="M28 160 C20 112 38 70 80 68 C122 70 140 112 132 160Z" fill="#8f5f3e"/>
-  <g clip-path="url(#owl-body)"><path d="M96 60 C140 80 150 130 140 170 L170 170 L170 60Z" fill="#6f4529"/></g>
-  <path d="M36 140 C34 112 44 90 62 80" fill="none" stroke="#b07d55" stroke-width="3" stroke-linecap="round"/>
-  <ellipse cx="80" cy="124" rx="32" ry="32" fill="#f2e1c6"/>
-  <g fill="none" stroke="#d6b88f" stroke-width="2.2" stroke-linecap="round">
-    <path d="M62 112 q6 6 12 0 M78 112 q6 6 12 0"/><path d="M70 124 q6 6 12 0 M86 124 q5 5 10 0 M56 124 q5 5 10 0"/><path d="M62 136 q6 6 12 0 M78 136 q6 6 12 0"/>
-  </g>
-  <path d="M26 128 C14 112 18 92 34 86 C34 104 36 118 44 134Z" fill="#7a4d30"/>
-  <path d="M134 128 C146 112 142 92 126 86 C126 104 124 118 116 134Z" fill="#5f3a22"/>
-  <path d="M44 100 C60 110 100 110 116 100 L118 110 C100 120 60 120 42 110Z" fill="var(--accent, #e4572e)"/>
-  <path d="M100 110 L112 136 L98 132 L94 114Z" fill="var(--accent, #e4572e)"/>
-  <path d="M100 110 L112 136 L106 134Z" fill="#000" opacity=".18"/>
-  <path d="M34 34 L46 54 L56 40Z" fill="#7a4d30"/>
-  <path d="M126 34 L114 54 L104 40Z" fill="#5f3a22"/>
-  <ellipse cx="80" cy="64" rx="52" ry="44" fill="#9b6a47"/>
-  <g clip-path="url(#owl-head)"><path d="M104 18 C140 34 146 90 120 112 L170 112 L170 10Z" fill="#7d5134"/></g>
-  <path d="M36 70 C34 50 46 32 66 25" fill="none" stroke="#c2906a" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="58" cy="66" r="23" fill="#f6e8d4"/>
-  <circle cx="102" cy="66" r="23" fill="#ecdcc4"/>
-  ${eyes(58)}${eyes(102)}
-  <g class="brows">${BROWS[mood] || ''}</g>
-  ${beakOpen
-    ? '<path d="M72 80 L88 80 L80 96Z" fill="#ef8a3a"/><path d="M75 84 L85 84 L80 92Z" fill="#5a2410"/>'
-    : '<path d="M72 80 L88 80 L80 94Z" fill="#ef8a3a"/><path d="M80 80 L88 80 L80 94Z" fill="#c9641f"/>'}
-  ${mood === 'think' ? '<circle cx="130" cy="30" r="4" fill="var(--ink2, #ccc)"/><circle cx="140" cy="18" r="6" fill="var(--ink2, #ccc)"/>' : ''}
-  ${mood === 'wow' ? '<path d="M18 30 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4z" fill="#f2b445"/>' : ''}
+export function faceSVG(mood = 'neutral', { small = false } = {}) {
+  const face = (FACES[mood] || FACES.neutral)();
+  return `<svg viewBox="${small ? '28 20 104 104' : '0 0 160 160'}" class="face" role="img" aria-label="Tabiya">
+  <ellipse cx="80" cy="150" rx="44" ry="6" fill="#000" opacity=".16"/>
+  <path d="M50 150 C50 128 60 112 66 100 L94 100 C100 112 110 128 110 150Z" fill="#efe8dc"/>
+  <path d="M84 100 L94 100 C100 112 110 128 110 150 L92 150 C94 132 90 114 84 100Z" fill="#000" opacity=".07"/>
+  <rect x="56" y="96" width="48" height="11" rx="5.5" fill="var(--accent, #e4572e)"/>
+  <circle cx="80" cy="64" r="38" fill="#f7f2e9"/>
+  <path d="M100 32 A38 38 0 0 1 80 102 A44 44 0 0 0 100 32Z" fill="#000" opacity=".06"/>
+  <ellipse cx="57" cy="74" rx="6" ry="3.5" fill="var(--accent, #e4572e)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
+  <ellipse cx="103" cy="74" rx="6" ry="3.5" fill="var(--accent, #e4572e)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
+  <g class="mood">${face}</g>
 </svg>`;
 }
