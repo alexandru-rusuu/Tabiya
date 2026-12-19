@@ -25,6 +25,7 @@ const SHELL = [
   'js/sound.js',
   'js/tabiya.js',
   'js/pwa.js',
+  'js/a11y.js',
   'vendor/chess.js',
   'vendor/stockfish/stockfish-19-lite-single.js',
   'vendor/stockfish/stockfish-19-lite-single.wasm',
