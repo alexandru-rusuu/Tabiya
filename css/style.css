@@ -339,3 +339,57 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------------------------------------------------------------- progress */
+.progress-box { width: 660px; }
+.stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.stat-row .acc .v { font-size: 30px; }
+.stat-row .wdl { display: flex; align-items: baseline; gap: 4px; }
+.stat-row .wdl i { font-style: normal; color: var(--ink2); font-size: 20px; font-weight: 500; }
+.stat-row .wdl .w { color: var(--teal); }
+.stat-row .wdl .ls { color: var(--accent); }
+.spark-wrap { display: flex; flex-direction: column; gap: 4px; }
+.spark { display: block; width: 100%; height: auto; }
+.spark-cap { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink2); padding: 0 4px; }
+.muted-note { color: var(--ink2); font-size: 14px; margin: 0; }
+.bad-bars { display: flex; flex-direction: column; gap: 8px; }
+.bad-bar { display: grid; grid-template-columns: 24px 96px minmax(0, 1fr) 32px 64px; align-items: center; gap: 10px; font-size: 14px; }
+.bad-bar .ci { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; color: #fff; font: 800 10px/1 "Sora", sans-serif; }
+.bad-bar .track { height: 10px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
+.bad-bar .track span { display: block; height: 100%; border-radius: 999px; }
+.bad-bar .n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bad-bar .pg { color: var(--ink2); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.train-card { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 14px 16px; border-radius: 16px; background: var(--accent-soft); }
+.train-ico { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; }
+.train-ico .ico { width: 22px; height: 22px; }
+.train-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.train-txt b { font-family: "Sora", sans-serif; font-size: 15px; }
+.train-txt span { color: var(--ink2); font-size: 13px; }
+.train-card .btn { white-space: nowrap; }
+.game-list { display: flex; flex-direction: column; gap: 6px; }
+.game-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--bg3); cursor: pointer; }
+.game-row:hover { outline: 2px solid var(--accent); }
+.game-row .res { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; font: 800 13px/1 "Sora", sans-serif; background: #7c8b99; }
+.game-row .res.win { background: var(--teal); color: light-dark(#fff, #0d2326); }
+.game-row .res.lose { background: var(--accent); }
+.game-row .gmain { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.game-row .gmain b { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-row .gmain small { color: var(--ink2); font-size: 12.5px; }
+.game-row .gacc { display: flex; flex-direction: column; align-items: flex-end; font: 700 15px/1.2 "Sora", sans-serif; }
+.game-row .gacc small { font: 500 11px "Inter", sans-serif; color: var(--ink2); }
+.mbody .pill { display: inline-block; padding: 0 8px; border-radius: 999px; color: #fff; font: 700 12px/20px "Sora", sans-serif; vertical-align: 1px; }
+
+/* replay and training: a quiet marker on the coach card */
+.mode-replay .coach, .mode-train .coach { background: light-dark(#2d4f56, #8fd3c8); }
+@media (max-width: 600px) {
+  .stat-row .acc { padding: 10px; }
+  .stat-row .acc .v { font-size: 22px; }
+  .bad-bar { grid-template-columns: 24px 84px minmax(0, 1fr) 28px; }
+  .bad-bar .pg { display: none; }
+  .train-card { flex-wrap: wrap; }
+  .train-card .btn { width: 100%; justify-content: center; }
+  .progress-box { padding: 20px 16px; }
+}
+#setup-progress { margin-right: auto; }
+.spark-cap b { font: 700 14px "Sora", sans-serif; color: var(--ink); margin-left: 4px; }
+.spark-cap b.last { color: var(--accent); }
