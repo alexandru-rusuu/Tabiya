@@ -11,8 +11,9 @@
   --bg3: light-dark(#ece6da, #1b3f45);
   --line: light-dark(#ddd4c4, #25505a);
   --ink: light-dark(#12282b, #eef3ef);
-  --ink2: light-dark(#5a6b6a, #9fbab7);
-  --accent: #e4572e;
+  --ink2: light-dark(#52625f, #9fbab7);
+  --accent: #c9461f; /* white text on it: 4.8:1 */
+  --accent-text: light-dark(#bf421d, #f5825a); /* accent used as text on the page background */
   --accent-ink: #ffffff;
   --accent-soft: light-dark(#fbe3da, #3a2a26);
   --teal: light-dark(#0f6b6b, #5fd0c3);
@@ -46,6 +47,7 @@ body {
 button { font: inherit; color: inherit; }
 h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: "Sora", "Inter", system-ui, sans-serif; }
 .hidden { display: none !important; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -115,7 +117,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--ink2);
   padding: 4px 10px; border-radius: 999px; border: 1px solid transparent;
 }
-.player.on .turn { color: var(--accent); border-color: var(--accent); }
+.player.on .turn { color: var(--accent-text); border-color: var(--accent-text); }
 
 /* ---------------------------------------------------------------- board */
 .board-shell { position: relative; }
@@ -123,6 +125,11 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   width: var(--board); height: var(--board); position: relative; user-select: none; touch-action: none;
   border-radius: 12px; overflow: hidden; box-shadow: var(--shadow);
 }
+.board .grid .row { display: contents; }
+.board .grid:focus { outline: none; }
+/* Keyboard focus square: a double ring (accent + white) so it reads apart from selection and last-move fills. */
+.board .grid:focus-visible .sq.kfocus .pc, .board .grid.kbd:focus .sq.kfocus .pc { box-shadow: inset 0 0 0 4px var(--accent), inset 0 0 0 6px #fff; }
+.board:has(.grid:focus-visible), .board:has(.grid.kbd:focus) { box-shadow: var(--shadow), 0 0 0 3px var(--accent); }
 .board .grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; height: 100%; }
 .sq { position: relative; }
 .sq.light { background: var(--sq-l); }
@@ -172,7 +179,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   display: flex; align-items: center; justify-content: center; gap: 12px; backdrop-filter: blur(2px);
 }
 .promo button { width: calc(var(--board) / 6); height: calc(var(--board) / 6); background: var(--paper); border: 0; border-radius: 18px; cursor: pointer; box-shadow: var(--shadow); }
-.promo button:hover { outline: 4px solid var(--accent); }
+.promo button:hover, .promo button:focus-visible { outline: 4px solid var(--accent); }
 .promo img { width: 86%; height: 86%; }
 
 /* ---------------------------------------------------------------- evaluation */
@@ -253,7 +260,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .tool:hover:not(:disabled) { color: var(--ink); border-color: var(--ink2); }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool.danger.armed { color: #fff; background: var(--accent); border-color: var(--accent); }
-.tool.danger:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.tool.danger:hover:not(:disabled) { color: var(--accent-text); border-color: var(--accent-text); }
 
 /* ---------------------------------------------------------------- dialogs */
 .modal { position: fixed; inset: 0; z-index: 100; background: rgba(5, 15, 17, .62); display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(3px); }
@@ -337,5 +344,5 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
