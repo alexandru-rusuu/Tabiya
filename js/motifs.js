@@ -113,7 +113,8 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     else add('skewer', 35, { front: x.front.type, back: x.back.type, frontSq: x.front.square });
   }
   // atac asupra unei piese legate
-  const oppPinned = linePressure(A, me).filter((x) => x.kind === 'pin').map((x) => x.front.square);
+  // (pins made by the moved piece itself are already reported as 'pin')
+  const oppPinned = linePressure(A, me).filter((x) => x.kind === 'pin' && x.by !== m.to).map((x) => x.front.square);
   for (const t of attackedBy(A, m.to)) {
     if (oppPinned.includes(t.square) && VAL[t.type] > (m.piece === 'p' ? 1 : VAL[m.piece] - 1)) {
       add('hitPinned', 34, { piece: t.type, sq: t.square });
