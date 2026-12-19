@@ -108,9 +108,12 @@ export function linePressure(chess, color) {
       }
       if (hit.length < 2 || hit[0].color === color || hit[1].color === color) continue;
       const [a, b] = hit;
-      if (b.type === 'k' || VAL[b.type] > VAL[a.type]) {
-        if (a.type !== 'k') out.push({ kind: 'pin', absolute: b.type === 'k', by: p.square, byType: p.type, front: a, back: b });
-      } else if ((a.type === 'k' || VAL[a.type] > VAL[b.type]) && b.type !== 'p') {
+      // The king counts as the most valuable piece: a king in front is always a skewer (VAL.k is 0).
+      if (a.type === 'k') {
+        if (b.type !== 'p') out.push({ kind: 'skewer', by: p.square, byType: p.type, front: a, back: b });
+      } else if (b.type === 'k' || VAL[b.type] > VAL[a.type]) {
+        out.push({ kind: 'pin', absolute: b.type === 'k', by: p.square, byType: p.type, front: a, back: b });
+      } else if (VAL[a.type] > VAL[b.type] && b.type !== 'p') {
         out.push({ kind: 'skewer', by: p.square, byType: p.type, front: a, back: b });
       }
     }

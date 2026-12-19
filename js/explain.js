@@ -107,7 +107,7 @@ function motifText(x, person) {
       if (x.how === 'king') return Y('you get out of check by moving the king', 'I get out of check by moving the king');
       if (x.how === 'captureChecker') return Y('you get out of check by taking the checking piece', 'I get out of check by taking the checking piece');
       return Y('you block the check', 'I block the check');
-    case 'promote': return Y(`you promote the pawn to ${indef(x.piece)}${x.under ? ' (an underpromotion!)' : ''}`, `I promote my pawn to ${indef(x.piece)}`);
+    case 'promote': return Y(x.under ? `you underpromote the pawn to ${indef(x.piece)}` : `you promote the pawn to ${indef(x.piece)}`, `I promote my pawn to ${indef(x.piece)}`);
     case 'enpassant': return Y('you take my pawn en passant', 'I take your pawn en passant');
     case 'recapture': return Y(`you win the material back by taking ${poss(x.piece, theirs)}`, `I win the material back by taking ${poss(x.piece, theirs)}`);
     case 'trade': return Y(`you trade, taking ${poss(x.piece, theirs)}`, `I trade, taking ${poss(x.piece, theirs)}`);
@@ -139,7 +139,7 @@ function motifText(x, person) {
     case 'castle': return Y(`you castle ${x.side} and tuck your king away`, `I castle ${x.side} to tuck my king away`);
     case 'loseCastle': return Y('you move the king and lose the right to castle', 'I move my king');
     case 'loseCastleSide': return Y('you move the rook and lose castling on that side', 'I move my rook');
-    case 'kingActive': return Y('you activate your king (in the endgame the king is an attacking piece)', 'I activate my king, because in the endgame the king is an attacking piece');
+    case 'kingActive': return Y('you activate your king, because in the endgame the king is an attacking piece', 'I activate my king, because in the endgame the king is an attacking piece');
     case 'develop': return Y(`you develop ${poss(x.piece, own)}`, `I develop ${poss(x.piece, own)}`);
     case 'fianchetto': return Y('you fianchetto the bishop on the long diagonal', 'I fianchetto my bishop on the long diagonal');
     case 'center': return Y('you take the centre with a pawn', 'I take the centre with a pawn');
@@ -158,7 +158,7 @@ function motifText(x, person) {
     case 'pushPassed': return Y('you push the passed pawn towards promotion', 'I push my passed pawn towards promotion');
     case 'doubled': return Y('you double your pawns', 'I double my pawns');
     case 'isolated': return Y('you are left with an isolated pawn', 'I am left with an isolated pawn');
-    case 'oppDoubled': return Y('you spoil my pawn structure (doubled pawns)', 'I spoil your pawn structure (doubled pawns)');
+    case 'oppDoubled': return Y('you spoil my pawn structure with doubled pawns', 'I spoil your pawn structure with doubled pawns');
     case 'activate': return Y('you activate your pieces', 'I activate my pieces');
     case 'passive': return Y('you put your pieces on passive squares', 'I retreat');
     case 'hangs': return Y(`you leave ${poss(x.piece, own)} hanging on ${x.sq}`, `I leave ${poss(x.piece, own)} hanging on ${x.sq}`);
