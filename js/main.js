@@ -488,6 +488,7 @@ async function userMove(mv, animate) {
   };
   S.history.push(entry);
   moveSound(move);
+  board.announceMove('user', move.san);
   const item = pushFeed({ kind: 'user', ply: idx, san: move.san, html: '', pending: true, mood: 'think' });
   refreshBoard(animate ? animFor(move) : []);
   updateTools();
@@ -659,6 +660,7 @@ async function botTurn() {
   entry.explanation = ex.html;
   const item = pushFeed({ kind: 'coach', ply: idx, san: move.san, html: ex.html, mood: ex.mood });
   moveSound(move);
+  board.announceMove('coach', move.san);
   S.arrows = [];
   setMood(ex.mood);
   refreshBoard(animFor(move));
