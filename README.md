@@ -2,7 +2,7 @@
 
 You play chess against **Tabiya**, a pawn with personality who plays at the rating you choose, from **250 to 3200**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
 
-**Play it online:** https://alexandru-rusuu.github.io/Tabiya/
+**Play it online:** https://alexandrusu.me/Tabiya/
 
 ## Features
 
