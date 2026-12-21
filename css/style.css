@@ -57,6 +57,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   border-radius: 999px; border: 1px solid var(--line); background: var(--bg2); cursor: pointer;
   font-weight: 600; font-size: 14.5px; transition: transform .08s, background .15s, border-color .15s;
 }
+.top-nav .btn { white-space: nowrap; }
 .btn:hover { border-color: var(--ink2); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .45; cursor: default; }
@@ -404,3 +405,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 #setup-progress { margin-right: auto; }
 .spark-cap b { font: 700 14px "Sora", sans-serif; color: var(--ink); margin-left: 4px; }
 .spark-cap b.last { color: var(--accent); }
+
+@media (max-width: 420px) {
+  .top { gap: 8px; }
+  .top-nav { gap: 6px; }
+  .top-nav .btn { padding: 0 12px; }
+}

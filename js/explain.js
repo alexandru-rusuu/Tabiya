@@ -1,6 +1,6 @@
 // Explanations in English. The speaker is always Tabiya: "you" = the player, "I" = Tabiya.
 import { Chess } from '../vendor/chess.js';
-import { other, uciToObj, uciToSan, safeMove, materialOutcome, netPieces } from './chesslib.js';
+import { VAL, other, uciToObj, uciToSan, safeMove, materialOutcome, netPieces, hangingLoss, material } from './chesslib.js';
 import { analyzeMove } from './motifs.js';
 import { mateFor, formatScore, moverWin } from './analysis.js';
 
@@ -83,12 +83,21 @@ export function winLabel(win) {
 // ------------------------------------------------------------------ motifs -> text
 const SKIP_WITH = {
   check: ['fork', 'mate', 'doubleCheck', 'discoveredCheck'],
-  capture: ['winExchange', 'recapture', 'trade', 'enpassant'],
-  develop: ['castle'],
-  centralize: ['outpost'],
-  attack: ['fork', 'hitPinned'],
-  activate: ['castle', 'develop', 'openFile', 'outpost'],
+  capture: ['winExchange', 'recapture', 'trade', 'enpassant', 'desperado'],
+  develop: ['castle', 'fianchetto'],
+  centralize: ['outpost', 'attack', 'fork', 'trap'],
+  attack: ['fork', 'hitPinned', 'trap', 'pin', 'skewer'],
+  activate: ['castle', 'develop', 'openFile', 'outpost', 'centralize', 'kingActive', 'center', 'rookBehind', 'seventh', 'semiOpenFile', 'escape', 'attack', 'fork', 'pin', 'promote'],
+  removeDefender: ['fork', 'trap'],
+  trap: ['fork'],
+  kingActive: ['opposition'],
+  pushPassed: ['promote'],
+  semiOpenFile: ['rookBehind', 'seventh'],
+  openFile: ['seventh'],
+  samePieceTwice: ['queenEarly'],
 };
+const CAPTURES = ['capture', 'recapture', 'trade', 'winExchange', 'enpassant', 'desperado'];
+const MATERIAL_NEG = ['hangs', 'leaves', 'getPinned', 'getSkewered'];
 
 /** person: 'you' (the player's move) or 'me' (Tabiya's move). */
 function motifText(x, person) {
@@ -113,7 +122,7 @@ function motifText(x, person) {
     case 'trade': return Y(`you trade, taking ${poss(x.piece, theirs)}`, `I trade, taking ${poss(x.piece, theirs)}`);
     case 'tradeAhead': return Y('you simplify: when you are ahead in material, every trade brings you closer to winning', 'I simplify, because I am ahead in material');
     case 'tradeBehind': return Y('you trade pieces while behind in material, which lowers your chances', 'I trade pieces even though I am behind in material');
-    case 'winExchange': return Y(`you win material: you give ${indef(x.mover)} for ${poss(x.piece, theirs)}`, `I win material: I give ${indef(x.mover)} for ${poss(x.piece, theirs)}`);
+    case 'winExchange': return Y(`you win material: your ${name(x.mover)} for ${poss(x.piece, theirs)}`, `I win material: my ${name(x.mover)} for ${poss(x.piece, theirs)}`);
     case 'capture': return Y(`you take ${poss(x.piece, theirs)} on ${x.sq}`, `I take ${poss(x.piece, theirs)} on ${x.sq}`);
     case 'givePair': return Y('you give up the bishop pair', 'I give up the bishop pair');
     case 'doubleCheck': return Y('you give double check, so the king has to move', 'I give you double check, so your king has to move');
@@ -125,21 +134,35 @@ function motifText(x, person) {
     }
     case 'attack': return Y(`you attack ${poss(x.piece, theirs)} on ${x.sq}`, `I attack ${poss(x.piece, theirs)} on ${x.sq}`);
     case 'discovered': return Y(`you uncover an attack: now ${poss(x.piece, own)} hits ${poss(x.target, theirs)}`, `I uncover an attack: now ${poss(x.piece, own)} hits ${poss(x.target, theirs)}`);
-    case 'pin':
-      return x.absolute
-        ? Y(`you pin ${poss(x.pinned, theirs)} to the king, so it can't move`, `I pin ${poss(x.pinned, theirs)} to your king, so it can't move`)
-        : Y(`you pin ${poss(x.pinned, theirs)} to ${poss(x.behind, theirs)}`, `I pin ${poss(x.pinned, theirs)} to ${poss(x.behind, theirs)}`);
+    case 'pin': {
+      const tail = x.absolute ? (x.frozen ? ' king, so it can\'t move' : ' king') : ` ${name(x.behind)}`;
+      return Y(`you pin ${poss(x.pinned, theirs)} to my${tail}`, `I pin ${poss(x.pinned, theirs)} to your${tail}`);
+    }
     case 'skewer': return Y(`you skewer: ${poss(x.front, theirs)} has to move and leaves ${poss(x.back, theirs)} behind it exposed`, `I skewer: ${poss(x.front, theirs)} has to move and leaves ${poss(x.back, theirs)} behind it exposed`);
-    case 'hitPinned': return Y(`you attack ${poss(x.piece, theirs)}, which is pinned and can't run`, `I attack ${poss(x.piece, theirs)}, which is pinned and can't run`);
-    case 'getPinned': return Y(`you walk into a pin: ${poss(x.pinned, own)} is now pinned to ${x.absolute ? 'your king' : poss(x.behind, own)}`, 'I walk into a pin');
-    case 'getSkewered': return Y(`you line up ${poss(x.front, own)} and ${poss(x.back, own)} with my pieces`, 'I line up my pieces');
+    case 'hitPinned': {
+      const why = x.absolute ? 'it is pinned to the king' : `it is pinned to ${poss(x.behind, theirs)}`;
+      return Y(`you attack ${poss(x.piece, theirs)} on ${x.sq}${x.pawn ? ' with a pawn' : ''}, and it can't simply step away because ${why}`,
+        `I attack ${poss(x.piece, theirs)} on ${x.sq}${x.pawn ? ' with a pawn' : ''}, and it can't simply step away because ${why}`);
+    }
+    case 'trap': return Y(`you trap ${poss(x.piece, theirs)} on ${x.sq}: it is attacked and has no safe square`, `I trap ${poss(x.piece, theirs)} on ${x.sq}: it is attacked and has no safe square`);
+    case 'desperado': return Y(`${poss(x.piece, own)} was lost anyway, so you grab something for it first`, `${poss(x.piece, own)} was lost anyway, so I grab something for it first`);
+    case 'opposition': return Y('you take the opposition: the kings stand face to face and my king has to give way', 'I take the opposition, so your king has to give way');
+    case 'rookBehind': return x.whose === 'own'
+      ? Y('you put your rook behind your passed pawn, where it supports the pawn all the way', 'I put my rook behind my passed pawn')
+      : Y('you put your rook behind my passed pawn, the best place to stop it', 'I put my rook behind your passed pawn');
+    case 'oppBishops':
+      if (x.ahead) return Y('you trade into opposite-coloured bishops, which are often a draw even with extra pawns', 'I trade into opposite-coloured bishops, which are often drawn');
+      if (x.behind) return Y('you trade into opposite-coloured bishops, which gives you good drawing chances', 'I trade into opposite-coloured bishops, which gives me drawing chances');
+      return Y('the bishops left are on opposite colours, which makes a draw more likely', 'the bishops left are on opposite colours, which makes a draw more likely');
+    case 'getPinned': return Y(`you walk into a pin: ${poss(x.pinned, own)} is now pinned to ${x.absolute ? 'your king' : poss(x.behind, own)}`, `I walk into a pin: ${poss(x.pinned, own)} is pinned to ${x.absolute ? 'my king' : poss(x.behind, own)}`);
+    case 'getSkewered': return Y(`you line up ${poss(x.front, own)} and ${poss(x.back, own)} on one line, ready for a skewer`, 'I line up my pieces');
     case 'removeDefender': return Y(`you remove the defender: ${poss(x.piece, theirs)} on ${x.sq} is no longer protected`, `I remove the defender: ${poss(x.piece, theirs)} on ${x.sq} is no longer protected`);
-    case 'escape': return Y(`you save ${poss(x.piece, own)}, which was under attack`, `I move ${poss(x.piece, own)} out of the attack`);
+    case 'escape': return Y(`you move ${poss(x.piece, own)} out of danger`, `I move ${poss(x.piece, own)} out of danger`);
     case 'defend': return Y(`you defend ${poss(x.piece, own)} on ${x.sq}`, `I defend ${poss(x.piece, own)} on ${x.sq}`);
     case 'castle': return Y(`you castle ${x.side} and tuck your king away`, `I castle ${x.side} to tuck my king away`);
     case 'loseCastle': return Y('you move the king and lose the right to castle', 'I move my king');
     case 'loseCastleSide': return Y('you move the rook and lose castling on that side', 'I move my rook');
-    case 'kingActive': return Y('you activate your king, because in the endgame the king is an attacking piece', 'I activate my king, because in the endgame the king is an attacking piece');
+    case 'kingActive': return Y('you activate your king, a strong piece in the endgame', 'I activate my king, a strong piece in the endgame');
     case 'develop': return Y(`you develop ${poss(x.piece, own)}`, `I develop ${poss(x.piece, own)}`);
     case 'fianchetto': return Y('you fianchetto the bishop on the long diagonal', 'I fianchetto my bishop on the long diagonal');
     case 'center': return Y('you take the centre with a pawn', 'I take the centre with a pawn');
@@ -171,7 +194,42 @@ function motifText(x, person) {
 function pickMotifs(motifs, { neg = false, max = 3 } = {}) {
   const list = motifs.filter((x) => !!x.neg === neg && x.t !== 'onlyMove');
   const ts = new Set(list.map((x) => x.t));
-  return list.filter((x) => !(SKIP_WITH[x.t] || []).some((t) => ts.has(t))).slice(0, max);
+  const hasCapture = CAPTURES.some((t) => ts.has(t));
+  const kept = list.filter((x) => !(SKIP_WITH[x.t] || []).some((t) => ts.has(t)))
+    // "you get out of check by taking the checking piece" says nothing new next to "you take ..."
+    .filter((x) => !(x.t === 'escapeCheck' && x.how === 'captureChecker' && hasCapture));
+  // Lead with the capture: "you take my knight, and you fork ..." reads better than the other way round.
+  kept.sort((a, b2) => (CAPTURES.includes(b2.t) ? 1 : 0) - (CAPTURES.includes(a.t) ? 1 : 0));
+  const mate = kept.find((x) => x.t === 'mate');
+  return (mate ? [mate] : kept).slice(0, max);
+}
+
+/**
+ * Keep only the claims the engine's line backs up. `fen` is the position after the move, `pv` the
+ * engine's continuation from there (the opponent moves first). A piece we call "hanging" must
+ * actually be taken in the first moves of the line; a fork or trap must actually win something.
+ */
+function verified(motifs, fen, pv) {
+  if (!pv?.length || !fen) return motifs;
+  const line = [];
+  const c = new Chess(fen);
+  for (const u of pv.slice(0, 6)) {
+    const mm = safeMove(c, uciToObj(u));
+    if (!mm) break;
+    line.push(mm);
+  }
+  const oppTakes = (sq) => line.slice(0, 4).some((mm, i) => i % 2 === 0 && mm.captured && mm.to === sq);
+  const iTake = (squares) => line.some((mm, i) => i % 2 === 1 && mm.captured && squares.includes(mm.to));
+  return motifs.filter((x) => {
+    if (x.t === 'hangs' || x.t === 'leaves') return oppTakes(x.sq);
+    if (line.length < 2) return true; // too short to confirm or refute a tactic
+    if (x.t === 'trap') return iTake([x.sq]) || line.some((mm, i) => i % 2 === 1 && mm.captured === x.piece);
+    if (x.t === 'fork') {
+      const sqs = x.targets.filter((t) => t.sq).map((t) => t.sq);
+      return iTake(sqs) || line.some((mm, i) => i % 2 === 1 && mm.captured && x.targets.some((t) => t.piece === mm.captured));
+    }
+    return true;
+  });
 }
 
 export function motifsText(motifs, person, opts) {
@@ -182,13 +240,14 @@ function genericMove(m, person) {
   const you = person === 'you';
   if (m.piece === 'p') return you ? `you push the pawn to ${m.to}` : `I push my pawn to ${m.to}`;
   if (m.piece === 'k') return you ? `you move the king to ${m.to}` : `I move my king to ${m.to}`;
-  return you ? `you reposition your ${name(m.piece)} on ${m.to}` : `I reposition my ${name(m.piece)} on ${m.to}`;
+  return you ? `you move your ${name(m.piece)} to ${m.to}` : `I move my ${name(m.piece)} to ${m.to}`;
 }
 
 /** What a move does, in words (with a generic fallback). */
-export function describe(fen, move, person, ctx) {
-  const { m, motifs } = analyzeMove(fen, move, ctx);
+export function describe(fen, move, person, ctx, pv) {
+  const { m, motifs: raw, A } = analyzeMove(fen, move, ctx);
   if (!m) return { m, motifs: [], text: '' };
+  const motifs = pv ? verified(raw, A.fen(), pv) : raw;
   const t = motifsText(motifs, person);
   return { m, motifs, text: t || genericMove(m, person) };
 }
@@ -230,18 +289,36 @@ const LESSONS = {
   passive: 'Active, centralised pieces with lots of moves are worth more than passive ones.',
   positional: 'Not every mistake loses material right away. Sometimes the better move simply keeps your pieces more active and your king safer.',
   endgameKing: 'In the endgame the king becomes an attacking piece: bring it towards the centre.',
+  oppBishops: 'With opposite-coloured bishops, each side can blockade on its own colour, so extra pawns often are not enough to win.',
 };
 
 const lessonFor = (issue) => (LESSONS[issue] ? `<p class="lesson"><b>Lesson:</b> ${LESSONS[issue]}</p>` : '');
 
 // ------------------------------------------------------------------ the player's move
+const BAD_CLS = ['inaccuracy', 'mistake', 'blunder'];
+const uciOf = (m) => m.from + m.to + (m.promotion || '');
+
+/** Is the threat still on after the player's move? (the engine merely preferred something else) */
+function threatStillOn(threat, fenAfter) {
+  if (!threat?.move) return false;
+  const c = new Chess(fenAfter);
+  const mm = safeMove(c, uciToObj(threat.move));
+  if (!mm) return false;
+  if (threat.mate === 1) return c.isCheckmate();
+  if (threat.mate) return false; // longer mates: trust the engine's verdict (handled by the caller)
+  if (!mm.captured) return false;
+  c.undo();
+  return hangingLoss(c, mm.to) >= 2;
+}
+
 /**
  * c: { cls, move, fenBefore, fenAfter, pre, postLine, postScore, color, ctx, bookName, voice,
  *      second, threatBefore: {fen, line}, newThreat: {fen, line}, prevCoach: {san, negText}, repetition }
  * Returns { html, mood }.
  */
 export function explainUserMove(c) {
-  const { motifs } = analyzeMove(c.fenBefore, c.move, { ...c.ctx, repetition: c.repetition });
+  const { motifs: raw } = analyzeMove(c.fenBefore, c.move, { ...c.ctx, repetition: c.repetition });
+  const motifs = verified(raw, c.fenAfter, c.postLine?.pv);
   const san = b(c.move.san);
   const did = motifsText(motifs, 'you') || genericMove(c.move, 'you');
   const best = c.pre.lines[0];
@@ -253,16 +330,20 @@ export function explainUserMove(c) {
   const P = [];
   let issue = null;
 
+  const gameOver = motifs.some((x) => ['mate', 'stalemate', 'insufficient', 'repetition'].includes(x.t));
   const threatB = c.threatBefore ? threatInfo(c.threatBefore.fen, c.threatBefore.line, opp) : null;
   const refMove = c.postLine?.move;
   const ignored = !!(threatB && refMove && refMove === threatB.move);
-  const parried = !!(threatB && !ignored && !(threatB.mate && mateFor(opp, c.postScore)));
-  const myThreat = c.newThreat ? threatInfo(c.newThreat.fen, c.newThreat.line, c.color) : null;
+  const parried = !!(threatB && !ignored && !(threatB.mate && mateFor(opp, c.postScore)) && !threatStillOn(threatB, c.fenAfter));
+  const myThreat = c.newThreat && !gameOver ? threatInfo(c.newThreat.fen, c.newThreat.line, c.color) : null;
 
   const negs = pickMotifs(motifs, { neg: true, max: 2 });
   const special = motifs.find((x) => ['stalemate', 'repetition', 'insufficient'].includes(x.t));
   const alreadyLost = winBest < 8;
   const alreadyWon = winBest > 96 && winAfter > 90;
+  const bestMate = mateFor(c.color, best.score);
+  const nowMate = mateFor(c.color, c.postScore);
+  let watchSkip = null; // a weakness already mentioned in the "better was" part
 
   switch (c.cls) {
     case 'book':
@@ -288,16 +369,23 @@ export function explainUserMove(c) {
       break;
     case 'excellent':
       P.push(`${san}: ${v.say('excellent')} ${cap(did)}.`);
-      P.push(`The engine slightly preferred ${b(bestSan)}, but the difference is negligible.`);
+      if (bestMate && nowMate) P.push(mateNote(bestSan, bestMate, nowMate));
+      else P.push(`The engine slightly preferred ${b(bestSan)}, but the difference is negligible.`);
       break;
-    case 'good':
+    case 'good': {
       P.push(`${san} is a good move: ${did}.`);
-      P.push(betterPart(c, 'Slightly more precise was', motifs));
+      if (bestMate && nowMate) P.push(mateNote(bestSan, bestMate, nowMate));
+      else {
+        const bp = betterPart(c, 'Slightly more precise was', motifs, { avoidOK: true });
+        watchSkip = bp.avoided;
+        P.push(bp.text);
+      }
       break;
+    }
     case 'miss':
       P.push(`${san}: ${v.say('miss')}`);
       if (c.prevCoach) P.push(`My previous move, ${b(c.prevCoach.san)}, was a mistake${c.prevCoach.negText ? `: ${c.prevCoach.negText}` : ''}.`);
-      P.push(betterPart(c, 'You could have played', motifs, true));
+      P.push(betterPart(c, 'You could have played', motifs, { emphasizeGain: true }).text);
       if (negs.length) P.push(`On top of that, ${motifsText(motifs, 'you', { neg: true, max: 2 })}.`);
       issue = 'missed';
       break;
@@ -306,21 +394,28 @@ export function explainUserMove(c) {
       const mark = { inaccuracy: '?!', mistake: '?', blunder: '??' }[c.cls];
       P.push(`${san}${mark} is ${word}. ${v.say(c.cls)}`);
       if (alreadyLost) P.push('The position was already very difficult, so it matters less, but it is worth seeing what was better.');
+      const missedMate = bestMate && !nowMate;
       if (special) {
         P.push(`The problem: ${motifText(special, 'you')}${winBest > 70 ? ', even though you were better' : ''}.`);
         issue = special.t === 'insufficient' ? 'positional' : special.t;
       } else {
-        const posText = motifsText(motifs.filter((x) => !['activate'].includes(x.t)), 'you');
-        if (posText && !negs.length) P.push(`The idea is clear (${posText}), but there is a problem.`);
-        const ref = refutationPart(c, motifs, ignored ? threatB : null);
-        P.push(ref.html);
-        issue = ref.issue;
+        if (missedMate) {
+          P.push(`You had a forced mate${bestMate > 1 ? ` in ${bestMate}` : ''} and let it go.`);
+          issue = 'missed';
+        }
+        if (!missedMate || mateFor(opp, c.postScore) || winAfter < 60) {
+          const posText = motifsText(motifs.filter((x) => !['activate', 'escapeCheck', 'check', 'onlyMove', 'centralize'].includes(x.t)), 'you', { max: 2 });
+          if (posText && !negs.length && !missedMate) P.push(`The idea is clear (${posText}), but there is a problem.`);
+          const ref = refutationPart(c, motifs, ignored ? threatB : null);
+          P.push(ref.html);
+          issue = issue || ref.issue;
+        }
       }
-      P.push(betterPart(c, 'Better was', motifs));
+      P.push(betterPart(c, 'Better was', motifs).text);
     }
   }
 
-  if (special && !['inaccuracy', 'mistake', 'blunder'].includes(c.cls)) {
+  if (special && !BAD_CLS.includes(c.cls)) {
     const t = motifText(special, 'you');
     if (winBest > 70 && (special.t === 'stalemate' || special.t === 'repetition')) {
       P.push(`Careful: ${t}, even though you were better!`);
@@ -328,19 +423,23 @@ export function explainUserMove(c) {
     } else P.push(`${cap(t)}.`);
   }
 
-  if (!['inaccuracy', 'mistake', 'blunder'].includes(c.cls)) {
+  if (!BAD_CLS.includes(c.cls) && !gameOver) {
     if (parried && threatB) P.push(`Good job stopping my threat: ${threatB.text}.`);
     if (myThreat && !alreadyWon) P.push(`Now you threaten ${myThreat.text}.`);
-    if (negs.length && c.cls !== 'miss' && winAfter > 30) P.push(`One thing to watch: ${motifsText(motifs, 'you', { neg: true, max: 2 })}.`);
+    // Small warnings only where they help: never on the best move (that is the price of the best move).
+    if (['good', 'excellent'].includes(c.cls) && winAfter > 30) {
+      const watch = negs.filter((x) => x.t !== watchSkip && (c.cls === 'good' || MATERIAL_NEG.includes(x.t) || ['weakenKing', 'doubled', 'isolated', 'oppBishops'].includes(x.t)));
+      if (watch.length) P.push(`One thing to watch: ${joinClauses(watch.map((x) => motifText(x, 'you')))}.`);
+    }
   }
-  if (alreadyWon && ['best', 'excellent', 'good', 'great'].includes(c.cls)) P.push(v.say('winning'));
+  if (alreadyWon && !gameOver && ['best', 'excellent', 'good', 'great'].includes(c.cls)) P.push(v.say('winning'));
 
   if (!issue) {
-    const map = { queenEarly: 'queenEarly', samePieceTwice: 'samePieceTwice', loseCastle: 'loseCastle', weakenKing: 'weakenKing', knightRim: 'knightRim', doubled: 'structure', isolated: 'structure', tradeBehind: 'tradeBehind', backRank: 'backRank', passive: 'passive', hangs: 'hangs', leaves: 'hangs', getPinned: 'pin', getSkewered: 'skewer' };
-    if (negs[0] && ['inaccuracy', 'mistake', 'blunder', 'good'].includes(c.cls)) issue = map[negs[0].t];
+    const map = { queenEarly: 'queenEarly', samePieceTwice: 'samePieceTwice', loseCastle: 'loseCastle', weakenKing: 'weakenKing', knightRim: 'knightRim', doubled: 'structure', isolated: 'structure', tradeBehind: 'tradeBehind', backRank: 'backRank', passive: 'passive', hangs: 'hangs', leaves: 'hangs', getPinned: 'pin', getSkewered: 'skewer', oppBishops: 'oppBishops' };
+    if (negs[0] && [...BAD_CLS, 'good'].includes(c.cls)) issue = map[negs[0].t];
     if (!issue && motifs.some((x) => x.t === 'kingActive') && c.cls !== 'blunder') issue = 'endgameKing';
   }
-  const showLesson = ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(c.cls) || (issue && c.cls === 'good');
+  const showLesson = [...BAD_CLS, 'miss'].includes(c.cls) || (issue && c.cls === 'good');
   const html = P.filter(Boolean).map((p) => `<p>${p}</p>`).join('') + (showLesson ? lessonFor(issue || 'positional') : '');
 
   const mood = {
@@ -350,11 +449,15 @@ export function explainUserMove(c) {
   return { html, mood };
 }
 
+function mateNote(bestSan, bestMate, nowMate) {
+  if (nowMate <= bestMate) return `Both moves mate: ${b(bestSan)} does it just as fast.`;
+  return `${b(bestSan)} was quicker (mate in ${bestMate}${bestMate === 1 ? ', right away' : ''}), but your move keeps a forced mate in ${nowMate}.`;
+}
+
 /** Why the move is wrong: the best reply and what you lose. */
 function refutationPart(c, playedMotifs, ignoredThreat) {
   const ref = c.postLine;
   const opp = other(c.color);
-  const negs = pickMotifs(playedMotifs, { neg: true, max: 2 });
   let html = '';
   let issue = null;
 
@@ -379,59 +482,121 @@ function refutationPart(c, playedMotifs, ignoredThreat) {
     return { html, issue: issue || (pattern === 'back-rank mate' ? 'backRank' : 'mateAllowed') };
   }
 
-  const out = materialOutcome(c.fenAfter, ref.pv, c.color, 7);
+  // Material from before your move, so a piece you just took counts too.
+  const out = materialOutcome(c.fenBefore, [uciOf(c.move), ...ref.pv], c.color, 8);
   const n = netPieces(out.gained, out.lost);
+  const replyPlies = Math.max(1, out.plies - 1);
   const refD = analyzeMove(c.fenAfter, uciToObj(ref.move), { lastMove: c.move });
-  const refText = motifsText(refD.motifs, 'me');
-  const tactic = refD.motifs.find((x) => ['fork', 'pin', 'skewer', 'discovered', 'discoveredCheck', 'doubleCheck', 'hitPinned', 'removeDefender'].includes(x.t));
+  const refMotifs = verified(refD.motifs, refD.A ? refD.A.fen() : null, ref.pv.slice(1));
+  const refText = motifsText(refMotifs, 'me');
+  const tactic = refMotifs.find((x) => ['fork', 'pin', 'skewer', 'discovered', 'discoveredCheck', 'doubleCheck', 'hitPinned', 'removeDefender', 'trap'].includes(x.t));
+  const lostMaterial = out.net <= -1 && n.lost.length;
+  const reply = refD.m;
 
-  if (negs.length && !ignoredThreat) html += `${cap(motifsText(playedMotifs, 'you', { neg: true, max: 2 }))}. `;
-  if (out.net <= -1 && n.lost.length) {
-    html += `The strongest reply is ${b(refSan)}${refText ? ` (${refText})` : ''}. After ${formatLine(c.fenAfter, ref.pv, out.plies)} you lose ${listPieces(n.lost)}${n.gained.length ? ` and get only ${listPieces(n.gained)} back` : ''}.`;
+  // What went wrong, in your move itself. Only claims the engine line confirms.
+  const negs = pickMotifs(playedMotifs, { neg: true, max: 2 }).filter((x) => (lostMaterial ? MATERIAL_NEG.includes(x.t) : x.t !== 'backRank'));
+  // A piece that was already attacked before your move, and is now taken.
+  let alreadyAttacked = null;
+  if (reply?.captured && !ignoredThreat && reply.to !== c.move.to) {
+    const B = new Chess(c.fenBefore);
+    const mine = B.get(reply.to);
+    if (mine && mine.color === c.color && mine.type !== 'p' && hangingLoss(B, reply.to) >= 2 && !negs.some((x) => x.sq === reply.to)) alreadyAttacked = { piece: mine.type, sq: reply.to };
+  }
+  if (alreadyAttacked) {
+    html += `${cap(poss(alreadyAttacked.piece, 'yours'))} on ${alreadyAttacked.sq} was already under attack, and this move does nothing about it. `;
+    issue = issue || 'ignoredThreat';
+  } else if (negs.length && !ignoredThreat) html += `${cap(joinClauses(negs.map((x) => motifText(x, 'you'))))}. `;
+
+  const sameAsThreat = ignoredThreat && ref.move === ignoredThreat.move;
+  const intro = sameAsThreat ? '' : `The strongest reply is ${b(refSan)}${refText ? ` (${refText})` : ''}`;
+  if (lostMaterial) {
+    const loss = `you lose ${listPieces(n.lost)}${n.gained.length ? ` and get only ${listPieces(n.gained)} back` : ''}`;
+    if (sameAsThreat) html += `After ${formatLine(c.fenAfter, ref.pv, replyPlies)} ${loss}.`;
+    else if (replyPlies === 1) html += `${intro}, and ${loss}.`;
+    else html += `${intro}. After ${formatLine(c.fenAfter, ref.pv, replyPlies)} ${loss}.`;
     if (!issue) {
       if (tactic?.t === 'fork') issue = 'fork';
       else if (tactic && ['pin', 'hitPinned'].includes(tactic.t)) issue = 'pin';
       else if (tactic?.t === 'skewer') issue = 'skewer';
       else issue = 'hangs';
     }
-  } else if (out.moves.some((m) => m.promotion && m.color === opp)) {
-    html += `The strongest reply is ${b(refSan)}, and my pawn gets through to promote: ${formatLine(c.fenAfter, ref.pv, out.plies)}.`;
+  } else if (out.oppPromoted) {
+    html += `${intro || `After ${formatLine(c.fenAfter, ref.pv, replyPlies)}`}${intro ? `, and my pawn gets through to promote: ${formatLine(c.fenAfter, ref.pv, replyPlies)}` : ' my pawn promotes'}.`;
     issue = issue || 'positional';
   } else {
     const before = winLabel(moverWin(c.color, c.pre.lines[0].score));
     const after = winLabel(moverWin(c.color, c.postScore));
     const evals = `${formatScore(c.pre.lines[0].score, c.color)} → ${formatScore(c.postScore, c.color)}`;
-    html += before === after
-      ? `You don't lose material, but your position gets weaker (eval ${evals}).`
-      : `You don't lose material right away, but your position goes from <i>${before}</i> to <i>${after}</i> (${evals}).`;
-    html += ` The strongest reply is ${b(refSan)}${refText ? ` (${refText})` : ''}.`;
+    const best = c.pre.lines[0];
+    const bestOut = best?.pv?.length ? materialOutcome(c.fenBefore, best.pv, c.color, 7) : { net: 0 };
+    const bestNet = bestOut.net;
+    const bestPromotes = bestOut.promoted && !bestOut.gained?.length;
+    const last = c.ctx?.lastMove;
+    const owed = last && last.captured && last.color !== c.color ? VAL[last.captured] : 0;
+    if (bestNet - out.net >= 2 && !reply?.captured) {
+      const Bp = new Chess(c.fenBefore);
+      const down = material(Bp, c.color) - material(Bp, opp) < 0;
+      html += owed && down && bestNet >= 1
+        ? `You don't take back on ${last.to}, so my capture there goes unanswered (${evals}).`
+        : bestPromotes ? `You miss the chance to push your pawn through to promotion (${evals}).` : `You miss a chance to win material (${evals}).`;
+      if (intro) html += ` ${intro}.`;
+      issue = issue || 'missed';
+    } else if (reply?.captured) {
+      html += `${intro ? `${intro}. ` : ''}The material ends up level, but your position ${before === after ? 'gets weaker' : `goes from <i>${before}</i> to <i>${after}</i>`} (${evals}).`;
+    } else {
+      html += before === after
+        ? `You don't lose material, but your position gets weaker (${evals}).`
+        : `You don't lose material right away, but your position goes from <i>${before}</i> to <i>${after}</i> (${evals}).`;
+      if (intro) html += ` ${intro}.`;
+    }
     issue = issue || 'positional';
   }
   return { html, issue };
 }
 
-/** What was better and why. */
-function betterPart(c, intro, playedMotifs, emphasizeGain = false) {
+/** What was better and why. Returns { text, avoided } (avoided: the weakness it sidesteps, if named). */
+function betterPart(c, intro, playedMotifs, { emphasizeGain = false, avoidOK = false } = {}) {
   const best = c.pre.lines[0];
   const bestSan = uciToSan(c.fenBefore, best.move);
   const mate = mateFor(c.color, best.score);
-  if (mate) return `${intro} ${b(bestSan)}, with mate in ${mate}: ${formatLine(c.fenBefore, best.pv, mate * 2 - 1)}!`;
+  if (mate) return { text: `${intro} ${b(bestSan)}, with mate in ${mate}: ${formatLine(c.fenBefore, best.pv, mate * 2 - 1)}!` };
   const bd = analyzeMove(c.fenBefore, uciToObj(best.move), c.ctx);
-  const bestText = motifsText(bd.motifs, 'you');
-  let s = `${intro} ${b(bestSan)}${bestText ? `: ${bestText}` : bd.m ? `: ${genericMove(bd.m, 'you')}` : ''}`;
+  const bdMotifs = bd.A ? verified(bd.motifs, bd.A.fen(), best.pv.slice(1)) : bd.motifs;
+  const bestText = motifsText(bdMotifs, 'you');
+  const playedText = motifsText(playedMotifs, 'you');
+  let s;
+  if (bestText && bestText === playedText) s = `${intro} ${b(bestSan)}, which does the same job a little better`;
+  else s = `${intro} ${b(bestSan)}${bestText ? `: ${bestText}` : bd.m ? `: ${genericMove(bd.m, 'you')}` : ''}`;
+  let avoided = null;
   const out = materialOutcome(c.fenBefore, best.pv, c.color, 7);
   const n = netPieces(out.gained, out.lost);
+  // If my last move took something of yours, winning it back is not "winning" material.
+  const last = c.ctx?.lastMove;
+  const owed = last && last.captured && last.color !== c.color ? VAL[last.captured] : 0;
   if (out.net >= 1 && n.gained.length) {
-    s += `. After ${formatLine(c.fenBefore, best.pv, out.plies)} you would have won ${listPieces(n.gained)}${n.lost.length ? ` for ${listPieces(n.lost)}` : ''}`;
+    const line = formatLine(c.fenBefore, best.pv, out.plies);
+    if (owed && out.net <= owed) {
+      if (!bdMotifs.some((x) => x.t === 'recapture')) s += `. After ${line} you would have won the material back`;
+    }
+    else if (owed) s += `. After ${line} you would have won back your ${name(last.captured)} and more`;
+    else s += `. After ${line} you would have won ${listPieces(n.gained)}${n.lost.length ? ` for ${listPieces(n.lost)}` : ''}`;
   } else if (out.promoted) {
     s += `. After ${formatLine(c.fenBefore, best.pv, out.plies)} you would have made a new queen`;
-  } else if (!emphasizeGain) {
-    const bestNeg = new Set(bd.motifs.filter((x) => x.neg).map((x) => x.t));
-    const avoided = playedMotifs.find((x) => x.neg && !bestNeg.has(x.t));
-    if (avoided) s += `. It also avoids the problem that ${motifText(avoided, 'you')}`;
+  } else if (emphasizeGain) {
+    const now = formatScore(c.postScore, c.color);
+    s += `, keeping you ${winLabel(moverWin(c.color, best.score))} (${formatScore(best.score, c.color)}; after your move it is ${now})`;
+  } else {
+    if (avoidOK) {
+      const bestNeg = new Set(bdMotifs.filter((x) => x.neg).map((x) => x.t));
+      const av = playedMotifs.find((x) => x.neg && !bestNeg.has(x.t));
+      if (av) {
+        s += `, while your move has a drawback: ${motifText(av, 'you')}`;
+        avoided = av.t;
+      }
+    }
     if (best.pv.length >= 3) s += `. The plan would have been ${formatLine(c.fenBefore, best.pv, 3)}`;
   }
-  return `${s}.`;
+  return { text: `${s}.`, avoided };
 }
 
 // ------------------------------------------------------------------ Tabiya's move
@@ -448,10 +613,10 @@ export function explainCoachMove({ fenBefore, move, ctx, bookName, threat, misse
   return { html, mood: mate || threat ? 'smug' : missedRefutation ? 'worried' : 'neutral' };
 }
 
-/** The negative side of a move, in the first person (for "Missed win"). */
+/** The negative side of a move, in the first person (for "Missed win"): only concrete material slips. */
 export function negativeText(fenBefore, move, ctx) {
   const { motifs } = analyzeMove(fenBefore, move, ctx);
-  const negs = pickMotifs(motifs, { neg: true, max: 1 });
+  const negs = pickMotifs(motifs, { neg: true, max: 2 }).filter((x) => x.t === 'hangs' || x.t === 'leaves');
   return negs.length ? motifText(negs[0], 'me') : '';
 }
 
@@ -471,7 +636,7 @@ export function hintText(fen, line, level, ctx) {
     return `<p>Hint: look at your ${name(p.type)} on ${mv.from}. ${clue}</p>`;
   }
   const san = uciToSan(fen, line.move);
-  const { text } = describe(fen, mv, 'you', ctx);
+  const { text } = describe(fen, mv, 'you', ctx, line.pv?.slice(1));
   const mate = mateFor(c.turn(), line.score);
   return `<p>The best move is ${b(san)}${mate ? `, with mate in ${mate}` : ''}: ${text}.</p>`;
 }

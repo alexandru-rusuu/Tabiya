@@ -103,18 +103,29 @@ self.addEventListener('message', (event) => {
 
 const sameScope = (url) => typeof url === 'string' && url.startsWith(self.registration.scope);
 
-// Pages: network first (so updates arrive), the cached shell when offline.
+// The app page comes from the same cache as its scripts, so one visit never mixes a new
+// index.html with old JavaScript. Updates arrive through the new worker ("Reload").
 async function page(request) {
   const cache = await caches.open(CACHE);
+  return (await cache.match(abs('index.html'))) || (await cache.match(abs('./'))) || fetch(request);
+}
+
+const isAppPage = (url) => {
+  const path = new URL(url).pathname;
+  return path === new URL(abs('./')).pathname || path === new URL(abs('index.html')).pathname;
+};
+
+// Local development (VERSION is still 'dev'): always the files on disk, the cache only when the server is off.
+const DEV = VERSION === 'dev';
+async function fresh(request) {
+  const cache = await caches.open(CACHE);
+  const key = request.mode === 'navigate' ? abs('index.html') : request;
   try {
-    const res = await Promise.race([
-      fetch(request),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
-    ]);
-    if (res.ok) cache.put(abs('index.html'), res.clone());
+    const res = await fetch(request, request.mode === 'navigate' ? undefined : { cache: 'no-cache' });
+    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
     return res;
   } catch {
-    return (await cache.match(abs('index.html'))) || (await cache.match(abs('./'))) || Response.error();
+    return (await cache.match(key)) || Response.error();
   }
 }
 
@@ -132,10 +143,11 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || !sameScope(request.url)) return;
   if (request.mode === 'navigate') {
-    event.respondWith(page(request));
+    // Other pages in scope (LICENSE…) go straight to the network and never replace the app page.
+    if (isAppPage(request.url)) event.respondWith(DEV ? fresh(request) : page(request));
     return;
   }
   // Range requests (media) would be answered with a full body; let them through.
   if (request.headers.has('range')) return;
-  event.respondWith(asset(request));
+  event.respondWith(DEV && !STATIC.test(new URL(request.url).pathname) ? fresh(request) : asset(request));
 });

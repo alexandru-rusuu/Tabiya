@@ -1,13 +1,13 @@
 # Tabiya: chess with a coach who explains everything
 
-You play chess against **Tabiya**, a pawn with personality who plays at the rating you choose, from **250 to 3200**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
+You play chess against **Tabiya**, a pawn with personality who plays at the rating you choose, from **400 to 3000**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
 
 **Play it online:** https://alexandrusu.me/Tabiya/
 
 ## Features
 
-- **One opponent, any level:** pick the rating with a slider (steps of 50) or with the 400 … 3200+ shortcuts. Below ~1000 she makes beginner mistakes; at 3200 she plays full-strength Stockfish. Her tone changes with the level: gentle with beginners, technical at the top.
-  The rating numbers are approximate: they come from search depth and move-choice settings, not from calibrated matches.
+- **One opponent, any level:** pick the rating with a slider (steps of 50) or with the shortcuts. Below ~1000 she makes beginner mistakes; at 3000 she plays the best move of a depth-16 Stockfish search. Her tone changes with the level: gentle with beginners, technical at the top.
+  The slider is calibrated with real games against Stockfish at known strengths. That is an engine scale, not FIDE or online ratings, and below 1320 it is extrapolated: see [docs/calibration.md](docs/calibration.md).
 - **Every move graded:** Brilliant `!!`, Great `!`, Best `★`, Excellent `✓`, Good `•`, Book `B`, Inaccuracy `?!`, Mistake `?`, Missed win `×`, Blunder `??`. Tabiya's own moves are graded too, once you have replied.
 - **Explanations for every situation.** A tactical and positional motif engine recognises:
   - tactics: forks, pins (absolute and relative), skewers, discovered attacks and checks, double check, removing the defender, hanging pieces, captures and trades (even, winning, when ahead or behind);
@@ -20,6 +20,8 @@ You play chess against **Tabiya**, a pawn with personality who plays at the rati
 - **Retry:** after a mistake the game pauses. You can try another move, see the best move (green arrow, with Tabiya's reply in red) or carry on.
 - **Hint** in two steps (first the piece, then the move), **Undo**, **Flip board**, **Copy PGN**, **Resign**.
 - **Evaluation graph** under the board: clickable, with coloured dots at the key moments. There is also a move list with the opening name (about 120 named lines).
+- **Progress and training:** finished games are kept on your device, with your accuracy over time and most common mistakes. Your mistakes, including the ones you took back, become puzzles that return at growing intervals.
+- **Installable, works offline** after the first visit.
 - **End-of-game summary:** your accuracy and Tabiya's, the number of moves in each category and "moments to review".
 - **Appearance:**
   - 9 board themes: Walnut, Marble, Ocean, Coral, Slate, Lavender, Cherry, Sage, Night;
@@ -65,6 +67,9 @@ Every push to `main` publishes the site to GitHub Pages through `.github/workflo
 | `js/openings.js` | The opening book with names, for "book" moves |
 | `js/board.js` | The board: click and drag, animations, arrows, badges |
 | `js/sound.js` | Synthesised sounds |
+| `js/history.js` | Stored games, progress and puzzles from your mistakes |
+| `js/a11y.js` | Keyboard and screen-reader support |
+| `js/pwa.js`, `sw.js` | Installing, offline play and updates |
 | `js/main.js` | Game flow and interface |
 
 **Classification** compares the win percentage after the best move with the one after your move (the lichess formula). The thresholds:

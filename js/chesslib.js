@@ -62,10 +62,52 @@ export function mobility(chess, color) {
   }
 }
 
-/** How much material is lost if the piece on `sq` is captured (one-capture estimate). */
+const ORDER = { p: 1, n: 3, b: 3.1, r: 5, q: 9, k: 100 };
+
+/** Legal captures on `sq` for the side to move, cheapest attacker first. */
+function capturesOn(chess, sq) {
+  const out = [];
+  for (const from of chess.attackers(sq, chess.turn())) {
+    for (const m of chess.moves({ square: from, verbose: true })) if (m.to === sq && m.captured) out.push(m);
+  }
+  return out.sort((a, b) => ORDER[a.piece] - ORDER[b.piece]);
+}
+
+/**
+ * Static exchange on `sq`: what the side to move nets by starting a capture sequence there
+ * (each side may stop when continuing would cost material). Pins, x-rays and the king's legality
+ * are handled because every capture is a real legal move.
+ */
+function see(chess, sq, depth = 0) {
+  if (depth > 12) return 0;
+  const caps = capturesOn(chess, sq);
+  if (!caps.length) return 0;
+  const m = caps[0];
+  const gain = VAL[m.captured] + (m.promotion ? VAL[m.promotion] - 1 : 0);
+  chess.move(m);
+  const reply = chess.isCheckmate() ? 0 : see(chess, sq, depth + 1);
+  chess.undo();
+  return Math.max(0, gain - reply);
+}
+
+/**
+ * How much material is lost if the opponent starts capturing on `sq` (a static exchange,
+ * not a full search). Works whoever is to move.
+ */
 export function hangingLoss(chess, sq) {
   const pc = chess.get(sq);
   if (!pc || pc.type === 'k') return 0;
+  const me = pc.color;
+  const opp = other(me);
+  try {
+    if (chess.turn() === opp) return see(new Chess(chess.fen()), sq);
+    if (!chess.inCheck()) return see(new Chess(flipTurn(chess.fen())), sq);
+  } catch { /* fall back to the one-capture estimate */ }
+  return hangingLossSimple(chess, sq);
+}
+
+function hangingLossSimple(chess, sq) {
+  const pc = chess.get(sq);
   const me = pc.color;
   const opp = other(me);
   let attackers;
@@ -259,52 +301,77 @@ export function simulatePV(fen, pv, maxPlies = 8) {
   return moves;
 }
 
-/** Material balance for `color` along the line, cut at a quiet point. */
+/**
+ * Material balance for `color` along the line, cut right after the last exchange that is complete
+ * (so the shown line ends where the material changed hands, not several quiet moves later).
+ * A promoted piece that is captured later counts as a pawn, so the lists stay honest.
+ * Returns { lost, gained, net, plies, promoted, oppPromoted, moves }.
+ */
 export function materialOutcome(fen, pv, color, maxPlies = 7) {
   const moves = simulatePV(fen, pv, maxPlies);
   const lost = [];
   const gained = [];
   let net = 0;
   let promoted = false;
-  let snap = { lost: [], gained: [], net: 0, plies: 0, promoted: false };
+  let oppPromoted = false;
+  const promotedOn = new Set(); // squares holding a piece that was a pawn at the start of the line
+  let snap = { lost: [], gained: [], net: 0, plies: 0, promoted: false, oppPromoted: false };
   moves.forEach((m, i) => {
+    let changed = false;
     if (m.captured) {
+      const t = promotedOn.has(m.to) ? 'p' : m.flags.includes('e') ? 'p' : m.captured;
+      promotedOn.delete(m.to);
       if (m.color === color) {
-        gained.push(m.captured);
-        net += VAL[m.captured];
+        gained.push(t);
+        net += VAL[t];
       } else {
-        lost.push(m.captured);
-        net -= VAL[m.captured];
+        lost.push(t);
+        net -= VAL[t];
       }
+      changed = true;
+    }
+    if (promotedOn.has(m.from)) {
+      promotedOn.delete(m.from);
+      promotedOn.add(m.to);
     }
     if (m.promotion) {
       const d = VAL[m.promotion] - 1;
       net += m.color === color ? d : -d;
       if (m.color === color) promoted = true;
+      else oppPromoted = true;
+      promotedOn.add(m.to);
+      changed = true;
     }
+    if (!changed) return;
     const next = moves[i + 1];
-    if (next) {
-      if (!(next.captured || next.promotion)) snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted };
-      return;
-    }
+    if (next && (next.captured || next.promotion)) return; // the exchange is still going on
     // The line ends on a capture: if the piece can be taken back, it is not a sure gain.
-    if (m.captured && i > 0) {
+    if (!next && m.captured && i > 0) {
       const after = new Chess(m.after);
       if (after.moves({ verbose: true }).some((x) => x.to === m.to)) return;
     }
-    snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted };
+    snap = { lost: [...lost], gained: [...gained], net, plies: i + 1, promoted, oppPromoted };
   });
   return { ...snap, moves };
 }
 
-/** Cancel out equal trades between two lists of pieces. */
+const SAME_VALUE = { n: 'b', b: 'n' };
+
+/** Cancel out equal trades between two lists of pieces (a knight for a bishop counts as even). */
 export function netPieces(gained, lost) {
   const g = [...gained];
-  const l = [];
+  let l = [];
   for (const t of lost) {
     const i = g.indexOf(t);
     if (i >= 0) g.splice(i, 1);
     else l.push(t);
   }
+  // then knight-for-bishop swaps
+  l = l.filter((t) => {
+    const i = SAME_VALUE[t] ? g.indexOf(SAME_VALUE[t]) : -1;
+    if (i < 0) return true;
+    g.splice(i, 1);
+    return false;
+  });
   return { gained: g, lost: l };
 }

@@ -60,7 +60,12 @@ export const CASES = [
   { name: 'king walk loses castling rights', fen: AFTER_E4_E5, move: 'Ke2', has: ['loseCastle'] },
   { name: 'luft', fen: '6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 20', move: 'h3', has: ['luft'], not: ['weakenKing'] },
   { name: 'weakening the castled king', fen: ITALIAN_CASTLED, move: 'g4', has: ['weakenKing'], not: ['luft'] },
-  { name: 'closing the last escape square (back rank)', fen: '6k1/5ppp/8/8/8/8/5PP1/5NK1 w - - 0 30', move: 'Nh2', has: ['backRank', 'knightRim'] },
+  { name: 'closing the last escape square (back rank)', fen: '3r2k1/5ppp/8/8/8/8/5PP1/5NK1 w - - 0 30', move: 'Nh2', has: ['backRank', 'knightRim'] },
+  { name: 'no back-rank warning when there is nothing to mate with', fen: '6k1/5ppp/8/8/8/8/5PP1/5NK1 w - - 0 30', move: 'Nh2', has: ['knightRim'], not: ['backRank'] },
+  { name: 'taking the opposition', fen: '8/8/8/4k3/8/3K4/4P3/8 w - - 0 50', move: 'Ke3', has: ['opposition'] },
+  { name: 'rook behind your passed pawn', fen: 'r7/5k2/8/P7/8/8/6K1/1R6 w - - 0 45', move: 'Ra1', has: ['rookBehind'] },
+  { name: 'trapping a bishop', fen: '4k3/8/8/8/b7/8/1PP5/2K5 w - - 0 1', move: 'b3', has: ['attack'], not: ['trap'] },
+  { name: 'trading into opposite-coloured bishops', fen: '4k3/5p2/3nb3/8/5B2/6P1/5P2/4K3 w - - 0 40', move: 'Bxd6', has: ['oppBishops'] },
   { name: 'king activity in the endgame', fen: '4k3/p7/8/8/8/8/P7/4K3 w - - 0 40', move: 'Kd2', has: ['kingActive'] },
 
   // ---------------------------------------------------------------- opening principles

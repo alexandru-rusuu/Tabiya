@@ -159,7 +159,7 @@ describe('explainUserMove', () => {
     const t = plain(html);
     assert.match(t, /^Qh5 is a good move: /);
     assert.match(t, /Slightly more precise was Nf3: .*you develop your knight/);
-    assert.match(t, /One thing to watch: you bring the queen out early/);
+    assert.match(t, /your move has a drawback: you bring the queen out early/);
     assert.match(t, /Lesson: In the opening, develop knights and bishops first/);
   });
 
@@ -189,7 +189,7 @@ describe('explainUserMove', () => {
     assertCleanText(html, 'inaccuracy');
     const t = plain(html);
     assert.match(t, /^a3\?! is an inaccuracy\./);
-    assert.match(t, /You don't lose material, but your position gets weaker \(eval \+0\.4 → -0\.4\)\./);
+    assert.match(t, /You don't lose material, but your position gets weaker \(\+0\.4 → -0\.4\)\./);
     assert.match(t, /The strongest reply is e5/);
   });
 
@@ -250,7 +250,7 @@ describe('explainCoachMove', () => {
     const move = new Chess(fen).move('Rb1');
     const { html } = explainCoachMove({ fenBefore: fen, move, ctx: {} });
     assertCleanText(html, 'coach quiet');
-    assert.match(plain(html), /^I play Rb1: I reposition my rook on b1\.$/);
+    assert.match(plain(html), /^I play Rb1: I move my rook to b1\.$/);
   });
 });
 

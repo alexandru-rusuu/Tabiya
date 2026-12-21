@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tabiya</title>
-  <meta name="claude:search" content="Tabiya is a browser chess game against a coach, a pawn with personality, who plays at the rating you choose, from 250 to 3200. Stockfish analyses every move and grades it from brilliant to blunder, and Tabiya explains in plain English what you did, what you missed and what was better. It has board themes, piece sets, an evaluation graph and retries for bad moves.">
+  <meta name="claude:search" content="Tabiya is a browser chess game against a coach, a pawn with personality, who plays at the rating you choose, from 400 to 3000+ (calibrated against Stockfish in real games). Stockfish analyses every move and grades it from brilliant to blunder, and Tabiya explains in plain English what you did, what you missed and what was better. It has board themes, piece sets, an evaluation graph and retries for bad moves.">
   <link rel="icon" href="assets/icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0d2326">
@@ -90,7 +90,7 @@
       </div>
       <div class="rating-pick">
         <div class="rating-big"><span id="r-value">1200</span><small id="r-tier">Club player</small></div>
-        <input type="range" id="r-slider" min="250" max="3200" step="50" value="1200" aria-label="Tabiya's rating">
+        <input type="range" id="r-slider" min="400" max="3000" step="50" value="1200" aria-label="Tabiya's rating">
         <div class="chips" id="r-presets"></div>
       </div>
       <div class="setup-grid">

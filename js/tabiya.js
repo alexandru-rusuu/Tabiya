@@ -1,7 +1,10 @@
 // Tabiya: the character (a pawn with personality), her playing strength by rating and her voice.
 
-export const RATING_MIN = 250;
-export const RATING_MAX = 3200;
+// The slider is calibrated against Stockfish's UCI_Elo anchors (CCRL Blitz engine scale) with real
+// games: see docs/calibration.md and scripts/calibrate.mjs. Engine-scale numbers are not FIDE or
+// online ratings, and below 1320 (Stockfish's weakest setting) they are extrapolated.
+export const RATING_MIN = 400;
+export const RATING_MAX = 3000;
 
 const TIERS = [
   { max: 699, name: 'Beginner' },
@@ -17,14 +20,39 @@ const TIERS = [
 export const tierName = (r) => TIERS.find((t) => r <= t.max).name;
 export const ratingLabel = (r) => (r >= RATING_MAX ? `${RATING_MAX}+` : String(r));
 
-/** The bot's search parameters for a rating. */
-export function botParams(r) {
-  if (r >= 3000) return { depth: 18, multipv: 1, random: 0, temp: 1 };
-  const depth = r < 500 ? 1 : Math.max(1, Math.min(16, Math.round(1 + (r - 350) / 160)));
-  const multipv = r < 1000 ? 6 : r < 1600 ? 5 : r < 2200 ? 4 : 3;
-  const temp = Math.max(2, 300 * Math.exp(-(r - 300) / 520));
-  const random = Math.max(0, 0.32 * Math.exp(-(r - 300) / 330));
-  return { depth, multipv, random, temp };
+// Measured strength -> search settings. Each knot is a setting whose rating was measured in
+// automated games (the 3000 knot is stronger than our strongest reliable anchor, hence "3000+").
+// depth/multipv go to Stockfish; temp (centipawns) is the softmax temperature over the MultiPV
+// lines and random the chance of a plausible but uncalculated move (see bot.js).
+const KNOTS = [
+  { r: 400, depth: 1, multipv: 6, temp: 340, random: 0.5 },
+  { r: 470, depth: 1, multipv: 6, temp: 300, random: 0.37 },
+  { r: 630, depth: 1, multipv: 6, temp: 255, random: 0.25 },
+  { r: 880, depth: 2, multipv: 6, temp: 209, random: 0.195 },
+  { r: 1000, depth: 3, multipv: 6, temp: 164, random: 0.145 },
+  { r: 1300, depth: 4, multipv: 6, temp: 107, random: 0.069 },
+  { r: 1600, depth: 6, multipv: 5, temp: 54, random: 0.021 },
+  { r: 2150, depth: 7, multipv: 5, temp: 40, random: 0.016 },
+  { r: 2590, depth: 9, multipv: 5, temp: 27, random: 0.01 },
+  { r: 2890, depth: 11, multipv: 4, temp: 14, random: 0.003 },
+  { r: 3000, depth: 16, multipv: 1, temp: 1, random: 0 },
+];
+
+/** The bot's search parameters for a rating (interpolated between measured knots). */
+export function botParams(rating) {
+  const r = Math.max(RATING_MIN, Math.min(RATING_MAX, rating));
+  let i = 1;
+  while (i < KNOTS.length - 1 && KNOTS[i].r < r) i++;
+  const a = KNOTS[i - 1];
+  const b = KNOTS[i];
+  const t = Math.max(0, Math.min(1, (r - a.r) / (b.r - a.r)));
+  const lin = (x, y) => x + (y - x) * t;
+  return {
+    depth: Math.round(lin(a.depth, b.depth)),
+    multipv: Math.round(lin(a.multipv, b.multipv)),
+    temp: Math.exp(lin(Math.log(a.temp), Math.log(b.temp))),
+    random: lin(a.random, b.random),
+  };
 }
 
 // ------------------------------------------------------------------ voice

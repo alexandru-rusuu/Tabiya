@@ -10,6 +10,23 @@ import {
 const CENTER = ['d4', 'e4', 'd5', 'e5'];
 const WIDE_CENTER = ['c3', 'd3', 'e3', 'f3', 'c4', 'f4', 'c5', 'f5', 'c6', 'd6', 'e6', 'f6'];
 
+/**
+ * The piece on `sq` (its side to move) has no move that keeps it: every quiet move leaves it en prise.
+ * With quietOnly, captures don't count as escapes (used for desperado: what if it doesn't capture?).
+ */
+function noSafeSquare(pos, sq, quietOnly = false) {
+  const p = pos.get(sq);
+  if (!p || pos.turn() !== p.color) return false;
+  for (const mv of pos.moves({ square: sq, verbose: true })) {
+    if (mv.captured && quietOnly) continue;
+    if (mv.captured && VAL[mv.captured] >= VAL[p.type]) return false;
+    const c = new Chess(pos.fen());
+    c.move(mv);
+    if (hangingLoss(c, mv.to) < 2) return false;
+  }
+  return true;
+}
+
 const key = (x) => `${x.kind}:${x.by}:${x.front.square}:${x.back.square}`;
 
 /**
@@ -50,7 +67,8 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   // ---------- material
   if (m.promotion) add('promote', 60, { piece: m.promotion, under: m.promotion !== 'q' });
   const afterLossMoved = hangingLoss(A, m.to);
-  const recapture = !!(ctx.lastMove && ctx.lastMove.captured && ctx.lastMove.to === m.to && m.captured);
+  // Taking back on the square where you were just captured (and not winning more than you lost).
+  const recapture = !!(ctx.lastMove && ctx.lastMove.captured && ctx.lastMove.to === m.to && m.captured && VAL[m.captured] <= VAL[ctx.lastMove.captured]);
   if (m.captured) {
     const matBefore = material(B, me) - material(B, opp);
     if (m.flags.includes('e')) add('enpassant', 20);
@@ -60,7 +78,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
       if (matBefore >= 2) add('tradeAhead', 14);
       if (matBefore <= -2) add('tradeBehind', 12, { neg: true });
     } else if (VAL[m.captured] > VAL[m.piece] && afterLossMoved > 0) add('winExchange', 40, { piece: m.captured, sq: m.to, mover: m.piece });
-    else add('capture', 20 + VAL[m.captured] * 4, { piece: m.captured, sq: m.to });
+    else add('capture', 30 + VAL[m.captured] * 4, { piece: m.captured, sq: m.to });
     if (m.piece === 'b' && m.captured === 'n' && pieces(B, me).filter((p) => p.type === 'b').length === 2) add('givePair', 6, { neg: true });
   }
 
@@ -74,26 +92,31 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   }
 
   // ---------- new attacks by the moved piece (fork / attack)
+  // A target only counts if taking it would really win material (static exchange), and a fork only
+  // counts if the forking piece itself can't simply be taken.
+  const forkerSafe = afterLossMoved === 0;
   const targets = [];
   for (const t of attackedBy(A, m.to)) {
     if (t.type === 'k') continue;
     if (B.get(m.from) && B.attackers(t.square, me).includes(m.from) && m.piece !== 'p') continue;
-    const defended = A.attackers(t.square, opp).length > 0;
-    if (!defended || VAL[t.type] > VAL[m.piece]) targets.push({ piece: t.type, sq: t.square });
+    if (hangingLoss(A, t.square) >= 1 || VAL[t.type] > VAL[m.piece]) targets.push({ piece: t.type, sq: t.square });
   }
-  if (A.inCheck() && targets.length >= 1 && m.piece !== 'p') add('fork', 45, { targets: [{ piece: 'k' }, ...targets] });
-  else if (targets.length >= 2) add('fork', 45, { targets });
-  else if (targets.length === 1 && !m.captured) add('attack', 14 + VAL[targets[0].piece], targets[0]);
+  const bigTargets = targets.filter((t) => t.piece !== 'p');
+  if (A.inCheck() && bigTargets.length >= 1 && m.piece !== 'p' && forkerSafe && !A.isCheckmate()) add('fork', 45, { targets: [{ piece: 'k' }, ...bigTargets] });
+  else if (bigTargets.length >= 2 && (forkerSafe || m.piece === 'p')) add('fork', 45, { targets: bigTargets });
+  else if (targets.length >= 1 && !m.captured) {
+    const t = [...targets].sort((x, y) => VAL[y.piece] - VAL[x.piece])[0];
+    add('attack', 14 + VAL[t.piece], t);
+  }
 
-  // ---------- atac descoperit
-  if (!A.inCheck() || !out.some((x) => x.t === 'discoveredCheck')) {
+  // ---------- discovered attack: a line piece that now hits something it could not reach before
+  if (!out.some((x) => x.t === 'discoveredCheck' || x.t === 'doubleCheck')) {
     for (const p of pieces(A, me)) {
       if (p.square === m.to || !'bqr'.includes(p.type)) continue;
       for (const t of attackedBy(A, p.square)) {
-        if (t.type === 'k') continue;
+        if (t.type === 'k' || t.square === m.to) continue;
         if (B.attackers(t.square, me).includes(p.square)) continue;
-        const defended = A.attackers(t.square, opp).length > 0;
-        if (!defended || VAL[t.type] > VAL[p.type]) {
+        if (hangingLoss(A, t.square) >= (t.type === 'p' ? 1 : 2) || VAL[t.type] > VAL[p.type]) {
           add('discovered', 35, { piece: p.type, target: t.type, sq: t.square });
           break;
         }
@@ -103,21 +126,40 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   }
 
   // ---------- pins and skewers
+  // A line only matters if the piece in front can't simply take the attacker without losing material.
+  const harmless = (pos, x, owner) => {
+    const front = pos.get(x.front.square);
+    const canTake = pos.turn() !== owner
+      ? pos.moves({ square: x.front.square, verbose: true }).some((mv) => mv.to === x.by)
+      : false;
+    if (!canTake) return false;
+    const byDefended = pos.attackers(x.by, owner).length > 0;
+    return !byDefended || VAL[front.type] <= VAL[x.byType];
+  };
+  const frozen = (x) => {
+    const diag = fileOf(x.by) !== fileOf(x.front.square) && rankOf(x.by) !== rankOf(x.front.square);
+    const t = x.front.type;
+    return t === 'n' || (t === 'b' && !diag) || (t === 'r' && diag);
+  };
+  const meaningfulPin = (x) => x.front.type !== 'p' && (x.absolute || VAL[x.back.type] >= 5);
   const beforeLines = new Set(linePressure(B, me).map(key));
-  const meaningfulPin = (x) => x.absolute ? x.front.type !== 'p' || x.byType !== 'q' : x.front.type !== 'p' && VAL[x.back.type] >= 5;
-  for (const x of linePressure(A, me)) {
+  const myLines = linePressure(A, me);
+  for (const x of myLines) {
     if (beforeLines.has(key(x))) continue;
     if (x.kind === 'pin' && !meaningfulPin(x)) continue;
+    if (harmless(A, x, me)) continue;
     if (x.kind === 'pin' && out.some((y) => y.t === 'pin' && y.pinnedSq === x.front.square)) continue;
-    if (x.kind === 'pin') add('pin', x.absolute ? 30 : 22, { pinned: x.front.type, pinnedSq: x.front.square, behind: x.back.type, absolute: x.absolute });
-    else add('skewer', 35, { front: x.front.type, back: x.back.type, frontSq: x.front.square });
+    if (x.kind === 'pin') add('pin', x.absolute ? 30 : 22, { pinned: x.front.type, pinnedSq: x.front.square, behind: x.back.type, absolute: x.absolute, frozen: frozen(x), by: x.by });
+    else if (x.back.type !== 'p' && (A.attackers(x.back.square, opp).length === 0 || VAL[x.back.type] > VAL[x.byType])) {
+      add('skewer', 35, { front: x.front.type, back: x.back.type, frontSq: x.front.square });
+    }
   }
-  // atac asupra unei piese legate
-  // (pins made by the moved piece itself are already reported as 'pin')
-  const oppPinned = linePressure(A, me).filter((x) => x.kind === 'pin' && x.by !== m.to).map((x) => x.front.square);
+  // attacking a pinned piece (pinned by something other than the piece that just moved)
+  const oppPinned = myLines.filter((x) => x.kind === 'pin' && x.by !== m.to && x.front.type !== 'p' && !harmless(A, x, me));
   for (const t of attackedBy(A, m.to)) {
-    if (oppPinned.includes(t.square) && VAL[t.type] > (m.piece === 'p' ? 1 : VAL[m.piece] - 1)) {
-      add('hitPinned', 34, { piece: t.type, sq: t.square });
+    const pinX = oppPinned.find((x) => x.front.square === t.square);
+    if (pinX && VAL[t.type] > (m.piece === 'p' ? 1 : VAL[m.piece] - 1) && !out.some((y) => y.t === 'pin' && y.pinnedSq === t.square)) {
+      add('hitPinned', 34, { piece: t.type, sq: t.square, absolute: pinX.absolute, behind: pinX.back.type, pawn: m.piece === 'p' });
       break;
     }
   }
@@ -125,27 +167,46 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   const oppLinesBefore = new Set(linePressure(B, opp).map(key));
   for (const x of linePressure(A, opp)) {
     if (oppLinesBefore.has(key(x))) continue;
-    if (x.kind === 'pin' && meaningfulPin(x) && x.front.type !== 'p') {
+    if (x.kind === 'pin' && meaningfulPin(x)) {
       add('getPinned', 22, { neg: true, pinned: x.front.type, pinnedSq: x.front.square, behind: x.back.type, absolute: x.absolute });
       break;
     }
-    if (x.kind === 'skewer') {
+    if (x.kind === 'skewer' && x.back.type !== 'p') {
       add('getSkewered', 30, { neg: true, front: x.front.type, back: x.back.type });
       break;
     }
   }
 
-  // ---------- removing the defender
+  // ---------- removing the defender: the piece just taken was guarding something that now falls
   if (m.captured) {
     for (const p of pieces(A, opp)) {
       if (p.type === 'k' || p.type === 'p') continue;
-      const before = hangingLoss(B, p.square);
-      const after = hangingLoss(A, p.square);
-      if (before === 0 && after >= 3) {
+      if (!B.attackers(p.square, opp).includes(m.to)) continue;
+      if (!A.attackers(p.square, me).some((s) => s !== m.to)) continue;
+      if (hangingLoss(B, p.square) === 0 && hangingLoss(A, p.square) >= 2) {
         add('removeDefender', 30, { piece: p.type, sq: p.square });
         break;
       }
     }
+  }
+
+  // ---------- trapping a piece: it is attacked and every square it can go to loses it too
+  if (!A.inCheck() && !B.inCheck()) {
+    const pinnedNow = new Set(myLines.filter((x) => x.kind === 'pin').map((x) => x.front.square));
+    for (const p of pieces(A, opp)) {
+      if ('kp'.includes(p.type) || pinnedNow.has(p.square)) continue;
+      if (hangingLoss(A, p.square) < 2 || hangingLoss(B, p.square) >= 2) continue;
+      if (noSafeSquare(A, p.square)) {
+        add('trap', 38, { piece: p.type, sq: p.square });
+        break;
+      }
+    }
+  }
+
+  // ---------- desperado: a piece that was trapped anyway takes something on its way out
+  if (m.captured && m.piece !== 'k' && VAL[m.captured] < VAL[m.piece] && !recapture
+    && hangingLoss(B, m.from) >= 2 && afterLossMoved >= VAL[m.piece] - 1 && noSafeSquare(B, m.from, true)) {
+    add('desperado', 24, { piece: m.piece });
   }
 
   // ---------- saving / defending
@@ -178,7 +239,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   }
 
   if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === (me === 'w' ? '1' : '8') && ph !== 'endgame') add('develop', 14, { piece: m.piece });
-  if (m.piece === 'b' && ['g2', 'b2', 'g7', 'b7'].includes(m.to) && m.from[1] === (me === 'w' ? '1' : '8')) add('fianchetto', 10);
+  if (m.piece === 'b' && !m.captured && ph !== 'endgame' && ['g2', 'b2', 'g7', 'b7'].includes(m.to) && m.from[1] === (me === 'w' ? '1' : '8')) add('fianchetto', 10);
   if (m.piece === 'p' && moveNo <= 12 && !m.captured) {
     if (CENTER.includes(m.to)) add('center', 12);
     else if (['c4', 'c5', 'f4', 'f5'].includes(m.to)) add('centerFight', 9);
@@ -227,14 +288,14 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   // activitate
   const mobB = mobility(B, me);
   const mobA = mobility(A, me);
-  if (mobB !== null && mobA !== null && !A.inCheck()) {
+  if (mobB !== null && mobA !== null && !A.inCheck() && !m.captured && !m.promotion && !B.inCheck()) {
     if (mobA - mobB >= 7) add('activate', 6, { gain: mobA - mobB });
     else if (mobB - mobA >= 7 && !m.captured && !out.some((x) => ['escape', 'castle', 'defend'].includes(x.t))) add('passive', 6, { neg: true, loss: mobB - mobA });
   }
 
   // ---------- material mistakes
   const capVal = m.captured ? VAL[m.captured] : 0;
-  if (m.piece !== 'k' && afterLossMoved - capVal >= 1) add('hangs', 50 + VAL[m.piece] * 3, { neg: true, piece: m.piece, sq: m.to });
+  if (m.piece !== 'k' && afterLossMoved - capVal >= 1 && !out.some((x) => x.t === 'desperado')) add('hangs', 50 + VAL[m.piece] * 3, { neg: true, piece: m.piece, sq: m.to });
   for (const p of pieces(A, me)) {
     if (p.square === m.to || p.type === 'k') continue;
     const now = hangingLoss(A, p.square);
@@ -242,7 +303,45 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
       add('leaves', p.type === 'p' ? 14 : 40 + VAL[p.type] * 2, { neg: true, piece: p.type, sq: p.square });
     }
   }
-  if (backRankWeak(A, me) && !backRankWeak(B, me) && ph !== 'opening') add('backRank', 12, { neg: true });
+  const oppHeavy = pieces(A, opp).some((p) => p.type === 'r' || p.type === 'q');
+  if (oppHeavy && backRankWeak(A, me) && !backRankWeak(B, me) && ph !== 'opening') add('backRank', 12, { neg: true });
+
+  // ---------- endgame ideas
+  const onlyKP = pieces(A).every((p) => p.type === 'k' || p.type === 'p');
+  if (onlyKP && m.piece === 'k') {
+    // Opposition: kings face each other with one square between them, and the opponent must give way.
+    const ok = findKing(A, opp);
+    const df = Math.abs(fileOf(m.to) - fileOf(ok));
+    const dr = Math.abs(rankOf(m.to) - rankOf(ok));
+    const mid = String.fromCharCode(97 + (fileOf(m.to) + fileOf(ok)) / 2) + ((rankOf(m.to) + rankOf(ok)) / 2 + 1);
+    if (((df === 0 && dr === 2) || (dr === 0 && df === 2)) && !A.get(mid)) add('opposition', 16);
+  }
+  if (m.piece === 'r' && !m.captured) {
+    // A rook behind a passed pawn (yours, to push it; mine, to stop it).
+    const behind = (pawnSq, color) => {
+      if (fileOf(pawnSq) !== fileOf(m.to)) return false;
+      const up = color === 'w' ? 1 : -1;
+      if ((rankOf(pawnSq) - rankOf(m.to)) * up <= 0) return false;
+      for (let r = rankOf(m.to) + up; r !== rankOf(pawnSq); r += up) if (A.get(String.fromCharCode(97 + fileOf(pawnSq)) + (r + 1))) return false;
+      return true;
+    };
+    const wasBehind = (pawnSq) => fileOf(m.from) === fileOf(pawnSq);
+    const myP = pawnInfo(A, me).passed.find((sq) => behind(sq, me) && !wasBehind(sq));
+    const theirP = pawnInfo(A, opp).passed.find((sq) => behind(sq, opp) && !wasBehind(sq));
+    if (myP) add('rookBehind', 15, { whose: 'own', sq: myP });
+    else if (theirP) add('rookBehind', 15, { whose: 'opp', sq: theirP });
+  }
+  if (m.captured) {
+    // Trading down into opposite-coloured bishops: famous for being drawish.
+    const only = (c) => pieces(A, c).filter((p) => p.type !== 'k' && p.type !== 'p');
+    const mine = only(me);
+    const theirs = only(opp);
+    const sqColor = (sq) => (fileOf(sq) + rankOf(sq)) % 2;
+    if (mine.length === 1 && theirs.length === 1 && mine[0].type === 'b' && theirs[0].type === 'b' && sqColor(mine[0].square) !== sqColor(theirs[0].square)) {
+      const diff = material(A, me) - material(A, opp);
+      add('oppBishops', 14, { ahead: diff >= 1, behind: diff <= -1, neg: diff >= 1 });
+    }
+  }
 
   out.sort((a, b) => b.w - a.w);
   return { m, motifs: out, A };

@@ -13,7 +13,7 @@ import { chooseBotMove } from './bot.js';
 import { Sounds } from './sound.js';
 import { faceSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 import {
-  loadHistory, saveRecord, buildRecord, newGameId, aggregate, sparklineSVG,
+  loadHistory, saveRecord, buildRecord, toMistake, newGameId, aggregate, sparklineSVG,
   loadPuzzleState, puzzleList, dueCount, pickNext, markPuzzle,
 } from './history.js';
 
@@ -31,14 +31,36 @@ const PIECE_SETS = [
   ['cburnett', 'Classic'], ['merida', 'Merida'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'],
   ['pixel', 'Pixel'], ['staunty', 'Staunty (NC)'], ['maestro', 'Maestro (NC)'], ['california', 'California (NC)'], ['cardinal', 'Cardinal (NC)'],
 ];
-const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3200];
+const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
 
 const DEFAULTS = {
   rating: 1200, color: 'w', depth: 14, pause: true, threats: true, sound: true,
   board: 'nuc', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
 };
-const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('tabiya.settings.v3') || '{}') };
-const saveSettings = () => localStorage.setItem('tabiya.settings.v3', JSON.stringify(settings));
+const clampRating = (r) => Math.max(RATING_MIN, Math.min(RATING_MAX, Number(r) || DEFAULTS.rating));
+
+/** Damaged or blocked storage must never stop the app from starting. */
+function loadSettings() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem('tabiya.settings.v3') || '{}') || {};
+  } catch {
+    /* fall back to the defaults */
+  }
+  const s = { ...DEFAULTS, ...saved };
+  s.rating = clampRating(s.rating);
+  if (!PIECE_SETS.some(([k]) => k === s.pieces)) s.pieces = DEFAULTS.pieces;
+  if (!BOARD_THEMES.some(([k]) => k === s.board)) s.board = DEFAULTS.board;
+  return s;
+}
+const settings = loadSettings();
+const saveSettings = () => {
+  try {
+    localStorage.setItem('tabiya.settings.v3', JSON.stringify(settings));
+  } catch {
+    /* storage full or blocked: the settings last until the page closes */
+  }
+};
 
 const S = {
   chess: new Chess(),
@@ -59,6 +81,7 @@ const S = {
   mood: 'neutral',
   mode: 'game', // game | replay (a finished game from history) | train (puzzles from your mistakes)
   gameId: null,
+  retried: [], // mistakes you took back in this game: they still become puzzles
   replay: null,
 };
 
@@ -141,7 +164,9 @@ async function onBoardMove(from, to, { dragged }) {
   if (!moves.length) return;
   let promotion;
   if (moves.some((m) => m.promotion)) {
+    const gen = S.gen;
     promotion = await choosePromotion(S.userColor);
+    if (gen !== S.gen || S.phase !== 'user') return; // the game moved on while the picker was open
     if (!promotion) return refreshBoard();
   }
   if (S.mode === 'train') trainMove({ from, to, promotion }, !dragged);
@@ -447,6 +472,7 @@ const moveSound = (m, volume) => {
 function startGame() {
   dropParkedGame();
   S.gen++;
+  $('promo').classList.add('hidden');
   S.gameId = newGameId();
   tone('start');
   analyzer.cancelAll();
@@ -456,6 +482,7 @@ function startGame() {
   S.userColor = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   S.chess = new Chess();
   S.history = [];
+  S.retried = [];
   S.feed = [];
   S.cache.clear();
   S.view = null;
@@ -628,9 +655,16 @@ function toggleBest(entry) {
   board.setArrows(S.arrows);
 }
 
+/** Taking a mistake back must not make it vanish from your training. */
+function keepMistake(e, ply) {
+  const m = toMistake(e, ply, S.history[ply - 1]?.uci || null);
+  if (m && !S.retried.some((x) => x.fen === m.fen)) S.retried.push(m);
+}
+
 function retry() {
   if (S.phase !== 'decide') return;
   const e = S.history.pop();
+  keepMistake(e, S.history.length);
   S.chess.undo();
   S.arrows = [];
   S.evalScore = e.pre?.lines[0]?.score || S.evalScore;
@@ -831,8 +865,10 @@ function takeback() {
   botEngine.cancelAll();
   S.cache.clear();
   $('summary').classList.add('hidden');
+  $('promo').classList.add('hidden');
   while (S.history.length) {
     const e = S.history.pop();
+    keepMistake(e, S.history.length);
     S.chess.undo();
     if (e.by === 'user') break;
   }
@@ -945,7 +981,7 @@ function toast(text) {
 function saveGame() {
   if (!S.started || S.phase === 'over' || S.mode !== 'game') return;
   const data = {
-    gameId: S.gameId, rating: S.rating, userColor: S.userColor, evalScore: S.evalScore,
+    gameId: S.gameId, rating: S.rating, userColor: S.userColor, evalScore: S.evalScore, retried: S.retried,
     history: S.history.filter((e) => !e.pending).map(({ threatPromise, ...e }) => e),
     feed: S.feed.filter((f) => !f.pending && !f.transient),
   };
@@ -967,11 +1003,12 @@ function restoreGame() {
   const c = new Chess();
   for (const e of data.history) if (!safeMove(c, e.san)) return false;
   S.chess = c;
-  S.rating = data.rating;
+  S.rating = clampRating(data.rating);
   S.gameId = data.gameId || newGameId();
   V = voice(S.rating);
   S.userColor = data.userColor;
   S.history = data.history;
+  S.retried = data.retried || [];
   S.feed = data.feed || [];
   feedId = S.feed.reduce((m, f) => Math.max(m, f.id || 0), 0);
   S.evalScore = data.evalScore || { cp: 20 };
@@ -999,7 +1036,7 @@ function recordGame() {
     if (!S.gameId) S.gameId = newGameId();
     saveRecord(buildRecord({
       id: S.gameId, rating: S.rating, userColor: S.userColor, result: S.result.result, reason: S.result.reason,
-      opening: openingOf(S.history.map((h) => h.san)), pgn: buildPGN(), history: S.history, acc: you.acc, counts: you.counts,
+      opening: openingOf(S.history.map((h) => h.san)), pgn: buildPGN(), history: S.history, acc: you.acc, counts: you.counts, retried: S.retried,
     }));
   } catch (e) {
     console.warn('Could not record the game', e);
@@ -1104,7 +1141,7 @@ function parkGame() {
   parked = {
     chess: S.chess, userColor: S.userColor, rating: S.rating, history: S.history, feed: S.feed, evalScore: S.evalScore,
     started: S.started, result: S.result, phase: S.phase, arrows: S.arrows, cache: S.cache, mood: S.mood,
-    liveActions: S.liveActions, gameId: S.gameId, V, orientation: board.orientation,
+    liveActions: S.liveActions, gameId: S.gameId, retried: S.retried, V, orientation: board.orientation,
   };
   S.cache = new Map();
 }
@@ -1140,7 +1177,7 @@ function unparkGame() {
   }
   Object.assign(S, {
     chess: g.chess, userColor: g.userColor, rating: g.rating, history: g.history, feed: g.feed, evalScore: g.evalScore,
-    started: g.started, result: g.result, phase: g.phase, arrows: g.arrows, cache: g.cache, gameId: g.gameId,
+    started: g.started, result: g.result, phase: g.phase, arrows: g.arrows, cache: g.cache, gameId: g.gameId, retried: g.retried,
   });
   V = g.V;
   board.setOrientation(g.orientation);
@@ -1197,7 +1234,7 @@ function openReplay(rec) {
   });
   for (const mk of rec.mistakes || []) {
     const no = `${Math.floor(mk.ply / 2) + 1}${mk.ply % 2 ? '…' : '.'}`;
-    const better = describe(mk.fen, uciToObj(mk.best), 'you').text;
+    const better = describe(mk.fen, uciToObj(mk.best), 'you', {}, mk.pv?.slice(1)).text;
     pushFeed({
       kind: 'user', ply: mk.ply, san: `${no} ${mk.san}`, cls: mk.cls, mood: 'think',
       html: `<p>Better was <b>${esc(mk.bestSan || mk.best)}</b>${better ? `: ${better}` : ''}.</p><p class="muted">${formatLine(mk.fen, mk.pv, 6)}</p>`,
@@ -1350,11 +1387,11 @@ async function trainMove(mv, animate) {
   if (ok) {
     T.done = true;
     T.badge = { sq: move.to, cls: uci === p.best ? 'best' : 'excellent' };
-    const d = describe(p.fen, mv, 'you').text;
+    const d = describe(p.fen, mv, 'you', {}, uci === p.best ? p.pv?.slice(1) : reply?.pv).text;
     let html;
     if (uci === p.best) html = `<p><b>Correct!</b> ${esc(san)}${d ? `: ${d}` : ''}.</p>`;
     else {
-      const bd = describe(p.fen, uciToObj(p.best), 'you').text;
+      const bd = describe(p.fen, uciToObj(p.best), 'you', {}, p.pv?.slice(1)).text;
       html = `<p><b>Good find.</b> ${esc(san)} works too${d ? `: ${d}` : ''}.</p><p class="muted">My first choice was <b>${esc(p.bestSan || p.best)}</b>${bd ? `: ${bd}` : ''}.</p>`;
     }
     html += `<p class="muted">In the game you played ${esc(p.san)}. The idea: ${formatLine(p.fen, p.pv, 6)}</p>`;
@@ -1395,7 +1432,7 @@ function showSolution() {
   S.phase = 'over';
   board.setMarks([]);
   const mv = uciToObj(p.best);
-  const d = describe(p.fen, mv, 'you').text;
+  const d = describe(p.fen, mv, 'you', {}, p.pv?.slice(1)).text;
   const move = safeMove(S.chess, mv);
   if (move) {
     T.last = { from: move.from, to: move.to };
@@ -1410,11 +1447,15 @@ function showSolution() {
 }
 
 // ================================================================ dialogs
+// Choices made in the setup only count once you press Start; cancelling leaves the settings alone.
+let draft = {};
+
 function openSetup() {
+  draft = { rating: settings.rating, color: settings.color, depth: settings.depth };
   const slider = $('r-slider');
   const sync = () => {
     const r = Number(slider.value);
-    settings.rating = r;
+    draft.rating = r;
     $('r-value').textContent = ratingLabel(r);
     $('r-tier').textContent = tierName(r);
     slider.style.setProperty('--pct', `${((r - RATING_MIN) / (RATING_MAX - RATING_MIN)) * 100}%`);
@@ -1426,8 +1467,8 @@ function openSetup() {
   $('r-presets').innerHTML = PRESETS.map((p) => `<button class="chip" data-v="${p}">${ratingLabel(p)}</button>`).join('');
   $('r-presets').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { slider.value = c.dataset.v; sync(); }));
   sync();
-  segment('color-seg', 'color');
-  segment('depth-seg', 'depth', Number);
+  segment('color-seg', 'color', String, null, draft);
+  segment('depth-seg', 'depth', Number, null, draft);
   $('opt-pause').checked = settings.pause;
   $('opt-threats').checked = settings.threats;
   $('setup-cancel').classList.toggle('hidden', !S.started);
@@ -1435,12 +1476,12 @@ function openSetup() {
   $('setup').classList.remove('hidden');
 }
 
-function segment(id, key, cast = (v) => v, after) {
+function segment(id, key, cast = (v) => v, after = null, store = settings) {
   const el = $(id);
   el.querySelectorAll('button').forEach((btn) => {
-    btn.classList.toggle('sel', String(settings[key]) === btn.dataset.v);
+    btn.classList.toggle('sel', String(store[key]) === btn.dataset.v);
     btn.onclick = () => {
-      settings[key] = cast(btn.dataset.v);
+      store[key] = cast(btn.dataset.v);
       el.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === btn));
       after?.();
     };
@@ -1475,6 +1516,7 @@ function setupUI() {
   $('look-close').onclick = () => $('look').classList.add('hidden');
   $('setup-cancel').onclick = () => $('setup').classList.add('hidden');
   $('setup-start').onclick = () => {
+    Object.assign(settings, draft);
     settings.pause = $('opt-pause').checked;
     settings.threats = $('opt-threats').checked;
     saveSettings();

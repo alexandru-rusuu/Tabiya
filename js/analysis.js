@@ -1,7 +1,7 @@
 // Move classification, win percentages, accuracy.
 import { Chess } from '../vendor/chess.js';
 import {
-  VAL, other, uciToObj, moveToUci, safeMove, uciToSan, hangingLoss, material, simulatePV,
+  VAL, other, uciToObj, moveToUci, safeMove, uciToSan, hangingLoss, materialOutcome,
 } from './chesslib.js';
 
 export { VAL, other, uciToObj, moveToUci, safeMove, uciToSan };
@@ -62,24 +62,23 @@ export function detectSacrifice(fenBefore, move, postLine) {
   if (!m) return false;
   const me = m.color;
   const capVal = m.captured ? VAL[m.captured] : 0;
+  const prior = new Chess(fenBefore);
   for (const row of after.board()) {
     for (const p of row) {
       if (!p || p.color !== me || p.type === 'k' || p.type === 'p') continue;
+      // only material this move puts en prise (a piece that was already hanging is not a sacrifice)
+      if (p.square !== m.to && hangingLoss(prior, p.square) >= 2) continue;
       if (hangingLoss(after, p.square) >= 2 && VAL[p.type] - capVal >= 2) return true;
     }
   }
   if (postLine?.pv?.length) {
-    const before = new Chess(fenBefore);
-    const diffBefore = material(before, me) - material(before, other(me));
-    const moves = simulatePV(after.fen(), postLine.pv, 6);
-    const c = new Chess(after.fen());
-    let worst = Infinity;
-    for (const mv of moves) {
-      c.move(mv);
-      worst = Math.min(worst, material(c, me) - material(c, other(me)));
-    }
-    const settled = material(c, me) - material(c, other(me));
-    if (moves.length >= 2 && settled - diffBefore <= -2 && worst - diffBefore <= -2) return true;
+    // The material must go at once (your move or the immediate reply) and still be missing once the
+    // exchanges are over; a piece given up later in the line is a different move's sacrifice.
+    const line = [moveToUci(m), ...postLine.pv];
+    const out = materialOutcome(fenBefore, line, me, 7);
+    const first = materialOutcome(fenBefore, line, me, 2);
+    const firstNet = first.moves.reduce((s, mv) => s + (mv.captured ? (mv.color === me ? 1 : -1) * VAL[mv.captured] : 0), 0);
+    if (out.moves.length >= 2 && firstNet <= -2 && out.net <= -2) return true;
   }
   return false;
 }

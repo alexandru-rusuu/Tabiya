@@ -66,29 +66,32 @@ export function saveRecord(rec, storage) {
 
 export const newGameId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
+/** A puzzle from one of your moves, or null if it was not a mistake worth practising. */
+export function toMistake(e, ply, prevUci = null) {
+  if (e.by !== 'user' || !PUZZLE_CLASSES.has(e.cls)) return null;
+  const best = e.pre?.lines?.[0];
+  if (!best?.move || best.move === e.uci) return null;
+  return {
+    ply,
+    fen: e.fenBefore,
+    san: e.san,
+    uci: e.uci,
+    best: best.move,
+    bestSan: safeSan(e.fenBefore, best.move),
+    pv: (best.pv || [best.move]).slice(0, 6),
+    cls: e.cls,
+    loss: Math.round((e.loss || 0) * 10) / 10,
+    prev: prevUci,
+  };
+}
+
 /**
  * Compact record of a finished game.
- * history: main.js history entries; opening: name or null; acc: user accuracy or null; counts: per class.
+ * history: main.js history entries; opening: name or null; acc: user accuracy or null; counts: per class;
+ * retried: mistakes you took back during the game (they are not in the moves, but still make puzzles).
  */
-export function buildRecord({ id, rating, userColor, result, reason, opening, pgn, history, acc, counts, date = Date.now() }) {
-  const mistakes = [];
-  history.forEach((e, ply) => {
-    if (e.by !== 'user' || !PUZZLE_CLASSES.has(e.cls)) return;
-    const best = e.pre?.lines?.[0];
-    if (!best?.move || best.move === e.uci) return;
-    mistakes.push({
-      ply,
-      fen: e.fenBefore,
-      san: e.san,
-      uci: e.uci,
-      best: best.move,
-      bestSan: safeSan(e.fenBefore, best.move),
-      pv: (best.pv || [best.move]).slice(0, 6),
-      cls: e.cls,
-      loss: Math.round((e.loss || 0) * 10) / 10,
-      prev: ply > 0 ? history[ply - 1].uci : null,
-    });
-  });
+export function buildRecord({ id, rating, userColor, result, reason, opening, pgn, history, acc, counts, retried = [], date = Date.now() }) {
+  const mistakes = history.map((e, ply) => toMistake(e, ply, ply > 0 ? history[ply - 1].uci : null)).filter(Boolean);
   return {
     id,
     date,
@@ -104,6 +107,7 @@ export function buildRecord({ id, rating, userColor, result, reason, opening, pg
     acc: acc == null ? null : Math.round(acc * 10) / 10,
     counts: { ...counts },
     mistakes,
+    retried,
   };
 }
 
@@ -188,8 +192,11 @@ function savePuzzleState(state, storage) {
 export function puzzleList(games, state = {}) {
   const out = [];
   for (const g of [...games].reverse()) {
-    for (const m of g.mistakes || []) {
-      const id = `${g.id}:${m.ply}`;
+    const seen = new Set(); // one puzzle per position, even if you got it wrong several times
+    for (const [m, tag] of [...(g.mistakes || []).map((x) => [x, '']), ...(g.retried || []).map((x) => [x, ':r'])]) {
+      if (seen.has(m.fen)) continue;
+      seen.add(m.fen);
+      const id = `${g.id}:${m.ply}${tag}`;
       const st = state[id] || { box: 0, due: 0, solved: 0, failed: 0 };
       out.push({ ...m, id, gameId: g.id, date: g.date, rating: g.rating, opening: g.opening, st });
     }
