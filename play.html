@@ -20,9 +20,10 @@
   <header class="top">
     <a class="brand" href="./" aria-label="Tabiya, home"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
     <nav class="site-nav" aria-label="Main">
-      <a href="./">Lessons</a>
-      <a href="learn.html#practice">Practice</a>
-      <a href="play.html" aria-current="page">Play</a>
+      <a class="go" href="play.html" aria-current="page"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3.500a3.200 3.200 0 0 1 2 5.700c.3 3.300 1.300 5.300 3 7.300H7c1.700-2 2.700-4 3-7.300a3.200 3.200 0 0 1 2-5.700ZM5.500 20.500h13"/></svg>Play</a>
+      <a href="./"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
+      <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
+      <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
     </nav>
     <nav class="top-nav">
       <button class="btn ghost" id="btn-progress" title="Progress" aria-label="Progress">
@@ -167,18 +168,24 @@
 
   <div class="modal hidden" id="import">
     <div class="sheet-box import-box" role="dialog" aria-labelledby="imp-h">
-      <h2 id="imp-h">Show me a game</h2>
-      <p class="sub">Played on Chess.com, Lichess or a real board? Paste the PGN and I will go through every move with you. As many games as you like, and nothing leaves this device.</p>
-      <label class="label" for="imp-text">The game, as PGN</label>
-      <textarea id="imp-text" rows="7" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bc4 …"></textarea>
+      <h2 id="imp-h">Review a game</h2>
+      <p class="sub">I go through every move and tell you what was good, what wasn't and why. Nothing leaves this device.</p>
+      <div id="imp-mine"><h3>Your last games</h3><div class="game-list" id="imp-list"></div></div>
+      <h3>A game from somewhere else</h3>
+      <ul class="where">
+        <li><b>Chess.com</b> open the game, press Share, choose PGN and copy it.</li>
+        <li><b>Lichess</b> open the analysis board, then FEN &amp; PGN underneath.</li>
+      </ul>
+      <div class="imp-ways"><button class="btn" id="imp-paste">Paste</button><button class="btn" id="imp-open">Open a file</button><button class="btn" id="imp-try">Try an example</button></div>
+      <label class="sr-only" for="imp-text">The game, as PGN</label>
+      <textarea id="imp-text" rows="4" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bc4 …"></textarea>
       <p id="imp-note" class="imp-note" role="status"></p>
       <div class="seg hidden" id="imp-sides"><button id="imp-w"></button><button id="imp-b"></button></div>
       <div class="imp-bar hidden" id="imp-bar"><i id="imp-fill"></i></div>
       <input type="file" id="imp-file" accept=".pgn,.txt,text/plain" hidden>
       <div class="modal-actions">
         <button class="btn ghost" id="imp-cancel">Cancel</button>
-        <button class="btn" id="imp-open">Open a file</button>
-        <button class="btn accent" id="imp-go" disabled>Review it</button>
+        <button class="btn accent big" id="imp-go" disabled>Review this game</button>
       </div>
     </div>
   </div>

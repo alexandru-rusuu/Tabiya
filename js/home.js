@@ -1,5 +1,5 @@
 // The front page: the course drawn as one chess board that fills up as you learn.
-import { faceSVG, dress } from './tabiya.js';
+import { faceSVG, dress, tierName, ratingLabel } from './tabiya.js';
 import './life.js';
 import { LESSONS, RANKS } from './lessons.js';
 import { load, update, nextLesson, today, backup, restore, pieceOf } from './course.js';
@@ -51,6 +51,32 @@ function choose(l) {
   const n = Object.keys(state.done).length;
   const verb = state.done[l.sq] ? 'Do it again' : n === 0 && l.i === 0 ? 'Start here' : 'Open';
   $('now').innerHTML = `<span class="sq">${l.sq}</span><div><b>${l.title}</b><span>${RANKS[l.rank][0]}${n ? ` · ${n} of 64 squares are yours` : ''}</span><a class="btn accent big" href="learn.html#${l.sq}">${verb}</a></div>`;
+}
+
+/** The two big buttons, and the staircase of levels with Tabiya standing on one of the steps. */
+const LEVELS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
+function drawPlay() {
+  let going = false;
+  let level = 1200;
+  try {
+    going = !!JSON.parse(localStorage.getItem('tabiya.game.v3') || 'null')?.history?.length;
+    level = JSON.parse(localStorage.getItem('tabiya.settings.v3') || 'null')?.rating || level;
+  } catch { /* nothing readable saved: the defaults are fine */ }
+  $('play-face').innerHTML = faceSVG('happy');
+  $('play-word').textContent = going ? 'Keep playing' : 'Play';
+  $('play-note').textContent = going ? 'Our game is still on the board' : 'Me, at any level';
+  const mine = LEVELS.reduce((a, b) => (Math.abs(b - level) < Math.abs(a - level) ? b : a));
+  $('steps').innerHTML = LEVELS.map((r, i) => `<a href="play.html?rating=${r}" aria-label="Play at ${ratingLabel(r)}, ${tierName(r)}"><span class="stand"></span>${Array.from({ length: i + 1 }, (_, k) => `<i class="${(i + k) % 2 ? 'l' : 'd'}">${k === 0 ? ratingLabel(r) : ''}</i>`).join('')}</a>`).join('');
+  const steps = [...$('steps').children];
+  const stand = (i) => {
+    steps.forEach((s, k) => { s.classList.toggle('on', k === i); s.firstChild.innerHTML = k === i ? faceSVG(i < 2 ? 'happy' : i < 5 ? 'neutral' : i < 7 ? 'think' : 'smug') : ''; });
+    $('step-name').textContent = `${ratingLabel(LEVELS[i])} · ${tierName(LEVELS[i])}`;
+  };
+  steps.forEach((s, i) => {
+    s.onpointerenter = (e) => { if (e.pointerType === 'mouse') stand(i); };
+    s.onfocus = () => stand(i);
+  });
+  stand(LEVELS.indexOf(mine));
 }
 
 /** Today's three, the last seven days, and the scramble record. */
@@ -119,10 +145,18 @@ function draw() {
   if (l) choose(l);
   else promotion();
   drawToday();
+  drawPlay();
 }
 draw();
 welcomeBack();
 addEventListener('pageshow', (e) => { if (e.persisted) { draw(); welcomeBack(); } });
+
+// The example review waits until somebody scrolls to it.
+new IntersectionObserver((seen, io) => {
+  if (!seen.some((x) => x.isIntersecting)) return;
+  io.disconnect();
+  import('./demo.js').then((m) => m.runDemo({ boardEl: $('demo'), sayEl: $('demo-say'), button: $('demo-btn') }));
+}, { threshold: .35 }).observe($('demo'));
 
 $('save').onclick = () => {
   const a = document.createElement('a');

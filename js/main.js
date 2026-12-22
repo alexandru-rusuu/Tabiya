@@ -131,6 +131,7 @@ async function boot() {
     if (canLeaveGame()) return openImport();
   }
   if (asked.rating) {
+    if (!asked.lesson) restoreGame(); // a game in progress stays there behind the dialog
     settings.rating = asked.rating;
     openSetup();
   } else if (!restoreGame()) openSetup();
@@ -453,7 +454,7 @@ function renderActions() {
   const el = $('actions');
   el.innerHTML = '';
   const list = S.mode === 'replay' ? replayActions()
-    : S.view !== null ? [{ label: 'Back to game', cls: 'accent', on: exitView }] : S.liveActions;
+    : S.view !== null ? [...(S.phase === 'over' ? mistakeActions() : []), { label: 'Back to game', cls: S.phase === 'over' ? '' : 'accent', on: exitView }] : S.liveActions;
   for (const a of list) {
     const btn = document.createElement('button');
     btn.className = `btn ${a.cls || ''}`;
@@ -828,8 +829,9 @@ function endGame(result, reason) {
   speech.say(`<p>${esc(reason)}. ${V.end(result)}</p>`);
   pushFeed({ kind: 'note', mood, html: `<p><b>${esc(reason)}.</b> ${V.end(result)}</p>` });
   setActions([
-    { label: 'Game summary', on: showSummary },
-    { label: 'New game', cls: 'accent', on: openSetup },
+    { label: 'Review this game', cls: 'accent', on: startReview },
+    { label: 'Summary', on: showSummary },
+    { label: 'New game', on: openSetup },
   ]);
   refreshBoard();
   tone(result);
@@ -862,6 +864,7 @@ function showSummary() {
     return `<div class="cls-row"><span class="ci" style="background:${info.color}">${info.icon}</span><span>${info.label}</span><span class="n">${you.counts[k] || 0}</span><span class="n">${coach.counts[k] || 0}</span></div>`;
   }).join('');
   const moments = S.history.map((e, i) => ({ e, i })).filter(({ e }) => e.by === 'user' && BAD.has(e.cls)).sort((a, b) => b.e.loss - a.e.loss).slice(0, 3);
+  const bad = badPlies().length;
   const mood = result === 'win' ? 'proud' : result === 'lose' ? 'smug' : 'neutral';
   $('summary-box').innerHTML = `
     <div class="sum-head"><div class="setup-face">${faceSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
@@ -873,16 +876,16 @@ function showSummary() {
     <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">You</span><span class="n">Tabiya</span></div>${rows}</div>
     ${moments.length ? `<div class="moments"><h3>Moments to review</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:2px;display:grid;place-items:center;color:#fff;font:800 10px Archivo">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
     <div class="modal-actions">
+      <button class="btn accent big wide" id="sum-review">${bad ? `Review the game: ${bad} ${bad === 1 ? 'mistake' : 'mistakes'}` : 'Review the game'}</button>
       <button class="btn ghost" id="sum-pgn">Copy PGN</button>
-      <button class="btn" id="sum-review">Review game</button>
       <button class="btn" id="sum-rematch">Rematch</button>
-      <button class="btn accent" id="sum-new">New game</button>
+      <button class="btn" id="sum-new">New game</button>
     </div>`;
   $('summary').classList.remove('hidden');
   const close = () => $('summary').classList.add('hidden');
   $('summary-box').querySelectorAll('.moment').forEach((b) => (b.onclick = () => { close(); enterView(Number(b.dataset.i)); }));
   $('sum-pgn').onclick = copyPGN;
-  $('sum-review').onclick = close;
+  $('sum-review').onclick = () => { close(); startReview(); };
   $('sum-rematch').onclick = () => { close(); startGame(); };
   $('sum-new').onclick = () => { close(); openSetup(); };
 }
@@ -973,6 +976,23 @@ function ask() {
     { label: 'Who is better?', on: answer('Who is better?', (fen, pre) => askScore(fen, me, pre?.lines[0]?.score || S.evalScore)) },
     { label: 'What should I look at?', on: answer('What should I look at?', (fen) => askPlan(fen, me)) },
   ]);
+}
+
+// ---- walking through your own mistakes, in a finished game or a replay
+const badPlies = () => S.history.map((e, i) => (e.by === 'user' && BAD.has(e.cls) ? i : -1)).filter((i) => i >= 0);
+
+function mistakeActions() {
+  const bad = badPlies();
+  if (!bad.length) return [];
+  const k = bad.findIndex((i) => i > (S.view ?? S.history.length));
+  return [k < 0 ? { label: 'Back to the first mistake', on: () => enterView(bad[0]) }
+    : { label: `${k ? 'Next' : 'First'} mistake (${k + 1} of ${bad.length})`, cls: 'accent', on: () => enterView(bad[k]) }];
+}
+
+function startReview() {
+  const bad = badPlies();
+  if (!bad.length) toast('No mistakes to show. Step through with the arrow keys.');
+  enterView(bad.length ? bad[0] : 0);
 }
 
 function enterView(i) {
@@ -1120,6 +1140,15 @@ const fmtDate = (t) => {
 const fmtAcc = (a) => (typeof a === 'number' ? `${Math.round(a)}%` : '–');
 const ICON_TRAIN = '<svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>';
 
+function gameRow(g) {
+  const [letter, word] = RESULT_INFO[g.result] || RESULT_INFO.draw;
+  return `<button class="game-row" data-id="${esc(g.id)}" title="Review this game">
+        <span class="res ${g.result}" aria-label="${word}">${letter}</span>
+        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${esc(g.reason || '')}</small></span>
+        <span class="gacc">${fmtAcc(g.acc)}<small>accuracy</small></span>
+      </button>`;
+}
+
 function openProgress() {
   const games = loadHistory();
   const box = $('progress-box');
@@ -1164,14 +1193,7 @@ function openProgress() {
       <button class="btn accent" id="prog-train" ${puzzles.length ? '' : 'disabled'}>${due || !puzzles.length ? `Practise your mistakes (${due})` : 'Review early'}</button>
     </div>
     <h3>Recent games</h3>
-    <div class="game-list">${recent.map((g) => {
-      const [letter, word] = RESULT_INFO[g.result] || RESULT_INFO.draw;
-      return `<button class="game-row" data-id="${esc(g.id)}" title="Replay this game">
-        <span class="res ${g.result}" aria-label="${word}">${letter}</span>
-        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${esc(g.reason || '')}</small></span>
-        <span class="gacc">${fmtAcc(g.acc)}<small>accuracy</small></span>
-      </button>`;
-    }).join('')}</div>
+    <div class="game-list">${recent.map(gameRow).join('')}</div>
     <div class="modal-actions"><button class="btn" id="prog-import">Review a game from elsewhere</button><button class="btn accent big" id="prog-close">Done</button></div>`;
   $('progress').classList.remove('hidden');
   $('prog-close').onclick = closeProgress;
@@ -1184,6 +1206,7 @@ function openProgress() {
 }
 
 // ================================================================ a game played somewhere else
+const EXAMPLE = '[White "Me"]\n[Black "Somebody greedy"]\n\n1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0';
 let importing = null; // { stop } while a review is running
 function openImport() {
   if (!canLeaveGame()) return;
@@ -1225,6 +1248,15 @@ function openImport() {
     read();
   };
   $('imp-open').onclick = () => $('imp-file').click();
+  const put = (text) => { $('imp-text').value = text; read(); };
+  $('imp-paste').onclick = async () => {
+    try { put(await navigator.clipboard.readText()); } catch { $('imp-text').focus(); $('imp-note').textContent = 'I may not look at the clipboard here. Press and hold in the box, or Ctrl+V.'; }
+  };
+  $('imp-try').onclick = () => put(EXAMPLE);
+  const mine = loadHistory().slice(-3).reverse();
+  $('imp-mine').classList.toggle('hidden', !mine.length);
+  $('imp-list').innerHTML = mine.map(gameRow).join('');
+  $('imp-list').querySelectorAll('.game-row').forEach((b, i) => (b.onclick = () => { $('import').classList.add('hidden'); openReplay(mine[i]); }));
   $('imp-bar').classList.add('hidden');
   $('imp-cancel').onclick = closeImport;
   $('imp-go').onclick = async () => {
@@ -1255,7 +1287,7 @@ function openImport() {
   };
   read();
   $('import').classList.remove('hidden');
-  $('imp-text').focus();
+  if (matchMedia('(hover: hover)').matches) $('imp-text').focus();
 }
 
 function closeImport() {
@@ -1407,7 +1439,7 @@ function openReplay(rec, notes = null) {
 }
 
 function replayActions() {
-  return [{ label: parked?.started ? 'Back to game' : 'Close replay', cls: 'accent', on: unparkGame }];
+  return [...mistakeActions(), { label: parked?.started ? 'Back to game' : 'Close review', on: unparkGame }];
 }
 
 // ================================================================ training: puzzles from your mistakes
@@ -1721,7 +1753,13 @@ function setupUI() {
   speech.voiceButton($('btn-voice'), (on) => { if (on) speech.say(S.history[S.history.length - 1]?.explanation || '<p>Good, now you can hear me.</p>', { fresh: true }); });
   $('setup-import').onclick = () => { $('setup').classList.add('hidden'); openImport(); };
   napping();
-  $('btn-progress').onclick = openProgress;
+  $('nav-review').onclick = (e) => {
+    e.preventDefault();
+    if (!canLeaveGame()) return;
+    $('setup').classList.add('hidden');
+    openImport();
+  };
+  $('btn-progress').onclick = () => { $('setup').classList.add('hidden'); openProgress(); };
   $('setup-progress').onclick = () => { $('setup').classList.add('hidden'); openProgress(); };
   $('btn-undo').onclick = takeback;
   $('btn-flip').onclick = () => { board.setOrientation(other(board.orientation)); refreshBoard(); };

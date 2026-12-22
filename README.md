@@ -36,9 +36,10 @@ The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phras
 - **Progress and training:** finished games are kept on your device, with your accuracy over time and most common mistakes. Your mistakes, including the ones you took back, become puzzles that return at growing intervals.
 - **Voice:** a natural English voice reads the comments and the lessons. Every phrase was recorded once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, voice "Fable"), and the page fetches only the few it needs.
 - **Ask Tabiya** during a game: what the plan is, who is better and why, what you should look at. Answers are worked out from the position.
-- **Review games from anywhere:** paste a PGN from Chess.com, Lichess or your own scoresheet. Every move is graded and explained on your device, without limits, and your mistakes become puzzles.
+- **Review games from anywhere:** paste a PGN from Chess.com, Lichess or your own scoresheet. Every move is graded and explained on your device, without limits, and your mistakes become puzzles. After any game, one button walks you through your mistakes one by one.
 - **The character:** ten expressions, eyes that follow you, a scarf that gains a stripe for each finished row, and a nap if you think for too long.
 - **Installable, works offline** after the first visit.
+- **Your own arrows:** drag with the right mouse button to draw one, right-click a square to mark it. Shift, Ctrl and Alt change the colour; a left click or a move clears them.
 - **End-of-game summary:** your accuracy and Tabiya's, the number of moves in each category and "moments to review".
 - **Appearance:**
   - 10 board themes: Club mat, Walnut, Marble, Ocean, Coral, Slate, Lavender, Cherry, Sage, Night;
@@ -88,7 +89,7 @@ Every push to `main` publishes the site to GitHub Pages through `.github/workflo
 | `js/a11y.js` | Keyboard and screen-reader support |
 | `js/pwa.js`, `sw.js` | Installing, offline play and updates |
 | `js/lessons.js`, `js/puzzles.js` | The course and the puzzles |
-| `js/learn.js`, `js/home.js`, `js/course.js` | Lesson and puzzle player, front page, progress |
+| `js/learn.js`, `js/home.js`, `js/course.js`, `js/demo.js` | Lesson and puzzle player, front page, progress, the example review |
 | `js/main.js` | The game against the coach |
 
 **Classification** compares the win percentage after the best move with the one after your move (the lichess formula). The thresholds:

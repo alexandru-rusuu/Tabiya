@@ -31,6 +31,10 @@ export function sanToWords(san) {
   return out + tail;
 }
 
+/** Right button: orange. Shift green, Ctrl red, Alt blue, as on the big sites. */
+const PENS = { orange: '#ff9d1f', green: '#6fae2e', red: '#e5383b', blue: '#2f9fe0' };
+const penColor = (e) => (e.shiftKey ? 'green' : e.ctrlKey || e.metaKey ? 'red' : e.altKey ? 'blue' : 'orange');
+
 export function parseFen(fen) {
   const map = {};
   fen.split(' ')[0].split('/').forEach((row, i) => {
@@ -59,6 +63,8 @@ export class Board {
     this.checkSq = null;
     this.badge = null;
     this.arrows = [];
+    this.drawn = []; // yours, from the right mouse button: { from, to, color }; from === to is a marked square
+    this.pen = null;
     this.marks = new Set();
     this.drag = null;
     this.animate = true;
@@ -89,7 +95,7 @@ export class Board {
     window.addEventListener('pointermove', (e) => this.onPointerMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
     // A call or a system gesture can take the finger away mid-drag: put the piece back.
-    window.addEventListener('pointercancel', () => this.dropDrag());
+    window.addEventListener('pointercancel', () => { this.dropDrag(); this.pen = null; this.renderArrows(); });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.grid.addEventListener('keydown', (e) => this.onKey(e));
     this.grid.addEventListener('focus', () => this.render());
@@ -153,6 +159,8 @@ export class Board {
   setPosition(fen, { lastMove = null, checkSq = null, anim = false } = {}) {
     const old = this.pieces;
     this.pieces = parseFen(fen);
+    // A move was made, or another position came up: your arrows were about the old one.
+    if (Object.keys({ ...old, ...this.pieces }).some((s) => old[s]?.type !== this.pieces[s]?.type || old[s]?.color !== this.pieces[s]?.color)) this.wipe();
     this.lastMove = lastMove;
     this.checkSq = checkSq;
     this.selected = null;
@@ -274,6 +282,22 @@ export class Board {
     this.renderArrows();
   }
 
+  /** Rubs out the arrows and squares you drew. */
+  wipe() {
+    if (!this.drawn.length && !this.pen) return;
+    this.drawn = [];
+    this.pen = null;
+    this.renderArrows();
+  }
+
+  /** Right button let go on `to`: draw it, change its colour, or rub it out if it was there already. */
+  stroke(from, to, color) {
+    const i = this.drawn.findIndex((a) => a.from === from && a.to === to);
+    const same = i >= 0 && this.drawn[i].color === color;
+    if (i >= 0) this.drawn.splice(i, 1);
+    if (!same) this.drawn.push({ from, to, color });
+  }
+
   setMarks(sqs) {
     this.marks = new Set(sqs);
     this.render();
@@ -336,20 +360,35 @@ export class Board {
   }
 
   renderArrows() {
-    const colors = { best: '#2fb37a', hint: '#3d8bfd', threat: '#e5383b', alt: '#f0a92e' };
+    const colors = { best: '#2fb37a', hint: '#3d8bfd', threat: '#e5383b', alt: '#f0a92e', ...PENS };
     let defs = '<defs>';
     for (const [k, c] of Object.entries(colors)) {
       defs += `<marker id="ah-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.4" markerHeight="2.4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="${c}"/></marker>`;
     }
     defs += '</defs>';
     let body = '';
-    for (const a of this.arrows) {
+    const mine = this.pen?.to ? [...this.drawn, this.pen] : this.drawn;
+    for (const [sq, div] of Object.entries(this.cells)) {
+      const m = mine.findLast((a) => a.from === sq && a.to === sq);
+      div.classList.toggle('pen', !!m);
+      div.style.setProperty('--pen', m ? PENS[m.color] : '');
+    }
+    for (const a of [...this.arrows, ...mine]) {
+      if (a.from === a.to) continue;
       const [x1, y1] = this.pos(a.from).map((v) => v + 0.5);
       const [x2, y2] = this.pos(a.to).map((v) => v + 0.5);
       const dx = x2 - x1;
       const dy = y2 - y1;
       const len = Math.hypot(dx, dy) || 1;
       const key = a.color in colors ? a.color : 'best';
+      // A knight's arrow turns the corner, long side first.
+      const lo = Math.min(Math.abs(dx), Math.abs(dy));
+      const hi = Math.max(Math.abs(dx), Math.abs(dy));
+      if (a.color in PENS && lo === 1 && hi === 2) {
+        const [cx, cy] = Math.abs(dx) > Math.abs(dy) ? [x2, y1] : [x1, y2];
+        body += `<polyline points="${x1},${y1} ${cx},${cy} ${x2 - (x2 - cx) * 0.3},${y2 - (y2 - cy) * 0.3}" fill="none" stroke="${colors[key]}" stroke-width="0.17" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" marker-end="url(#ah-${key})"/>`;
+        continue;
+      }
       body += `<line x1="${x1}" y1="${y1}" x2="${x2 - (dx / len) * 0.3}" y2="${y2 - (dy / len) * 0.3}" stroke="${colors[key]}" stroke-width="0.17" stroke-linecap="round" opacity="0.85" marker-end="url(#ah-${key})"/>`;
     }
     this.svg.innerHTML = defs + body;
@@ -461,7 +500,13 @@ export class Board {
   }
 
   onDown(e) {
+    if (e.button === 2) {
+      const from = this.squareFromPoint(e.clientX, e.clientY);
+      if (from) this.pen = { from, to: null, color: penColor(e) };
+      return;
+    }
     if (e.button !== 0) return;
+    this.wipe();
     this.grid.classList.remove('kbd');
     const sq = this.squareFromPoint(e.clientX, e.clientY);
     if (!sq) return;
@@ -481,8 +526,17 @@ export class Board {
   }
 
   onPointerMove(e) {
+    if (this.pen) {
+      const to = this.squareFromPoint(e.clientX, e.clientY);
+      if (to !== this.pen.to) {
+        this.pen.to = to === this.pen.from ? null : to;
+        this.renderArrows();
+      }
+    }
     const d = this.drag;
     if (!d) return;
+    // Right click while holding a piece puts it back. A second button arrives as a move, not as a press.
+    if (e.buttons & 2) return this.dropDrag();
     if (!d.ghost && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) {
       const size = this.grid.getBoundingClientRect().width / 8;
       const g = document.createElement('div');
@@ -509,6 +563,15 @@ export class Board {
   }
 
   onUp(e) {
+    if (this.pen && e.button !== 2) this.pen = null;
+    if (this.pen) {
+      const { from, color } = this.pen;
+      const to = this.squareFromPoint(e.clientX, e.clientY);
+      this.pen = null;
+      if (to) this.stroke(from, to, color);
+      this.renderArrows();
+      return;
+    }
     const d = this.drag;
     if (!d) return;
     this.drag = null;

@@ -24,16 +24,21 @@
   <header class="top">
     <a class="brand" href="./" aria-label="Tabiya, home"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
     <nav class="site-nav" aria-label="Main">
-      <a href="./" aria-current="page">Lessons</a>
-      <a href="learn.html#practice">Practice</a>
-      <a href="play.html">Play</a>
+      <a class="go" href="play.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3.500a3.200 3.200 0 0 1 2 5.700c.3 3.300 1.300 5.300 3 7.300H7c1.700-2 2.700-4 3-7.300a3.200 3.200 0 0 1 2-5.700ZM5.500 20.500h13"/></svg>Play</a>
+      <a href="./" aria-current="page"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
+      <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
+      <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
     </nav>
   </header>
   <main>
     <section class="hero">
       <div class="pitch">
         <h1>Learn chess, one square at a time.</h1>
-        <p>This board is the course. Every square is a short lesson, from how a rook walks to how a rook ending is won. Finish a square and its piece is yours.</p>
+        <p>Every square on this board is a short lesson. Finish it and its piece is yours.</p>
+        <div class="doors">
+          <a class="door play-door" href="play.html"><span class="door-face" id="play-face" aria-hidden="true"></span><b id="play-word">Play</b><span id="play-note">Me, at any level</span></a>
+          <a class="door review-door" href="play.html?review"><span class="marks" aria-hidden="true"><i>!!</i><i>?</i><i>??</i></span><b>Review a game</b><span>Move by move</span></a>
+        </div>
         <div class="now" id="now" aria-live="polite"></div>
       </div>
       <div class="course" id="course" role="group" aria-label="The 64 lessons"></div>
@@ -45,6 +50,27 @@
         <div><h2 id="today-title"></h2><p id="today-note"></p><a class="btn accent big" id="today-go" href="learn.html#daily"></a></div>
       </div>
       <a class="rush" href="learn.html#scramble"><span class="big-clock" aria-hidden="true">3:00</span><span><b>Time scramble</b><span id="scramble-note"></span></span></a>
+    </section>
+
+    <section class="show" aria-labelledby="show-h">
+      <div class="show-in">
+        <div class="demo"><div id="demo" aria-hidden="true"></div></div>
+        <div class="show-text">
+          <h2 id="show-h">Bring me a game. I'll tell you where it went wrong.</h2>
+          <div class="demo-say" id="demo-say"></div>
+          <p class="show-acts"><a class="btn big sun" href="play.html?review">Review my game</a><button class="btn big" id="demo-btn">Go on</button></p>
+          <p class="fine">From Chess.com, Lichess or a paper scoresheet. No limit, no account, and your mistakes become puzzles.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="stairs" aria-labelledby="stairs-h">
+      <div>
+        <h2 id="stairs-h">How hard should I try?</h2>
+        <p>Pick a step and we play. I tell you what I think of every move, out loud if you want, and you can always take one back.</p>
+        <p class="step-name" id="step-name" aria-hidden="true"></p>
+      </div>
+      <div class="steps" id="steps"></div>
     </section>
 
     <section class="rows" aria-labelledby="rows-h">
@@ -63,12 +89,6 @@
           <dt>The scarf</dt><dd id="who-scarf">Draughty club. It gets a yellow stripe for every row you finish.</dd>
         </dl>
       </div>
-    </section>
-
-    <section class="also">
-      <a href="learn.html#practice"><b>Practice</b><span>Forks, pins, mates. Only original positions, and the ones you miss come back.</span></a>
-      <a href="play.html"><b>Play me</b><span>Pick a level from 400 to 3000. I tell you what I think of every move, out loud if you want.</span></a>
-      <a href="play.html?review"><b>Show me a game</b><span>Played it somewhere else? Paste it. I go through every move, and your mistakes become puzzles.</span></a>
     </section>
 
     <section class="honest">

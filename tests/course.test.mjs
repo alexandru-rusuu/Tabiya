@@ -29,6 +29,18 @@ describe('lessons', () => {
   });
 });
 
+test('the example game on the front page is a real one, and its text is true', async () => {
+  globalThis.matchMedia ??= () => ({ matches: false });
+  const { OPENING, STEPS } = await import('../js/demo.js');
+  const c = new Chess();
+  for (const m of [...OPENING, ...STEPS.filter((s) => s.san).map((s) => s.san)]) {
+    if (m === 'Ke7') assert.equal(c.moves().length, 1, 'only one square to run to');
+    c.move(m);
+  }
+  assert.ok(c.isCheckmate());
+  assert.ok(!c.board().flat().some((p) => p && p.type === 'q' && p.color === 'w'), 'mate without a queen');
+});
+
 describe('puzzles', () => {
   test('solutions are legal, end on the solver\'s move, and mates are mates', () => {
     for (const p of PUZZLES) {
