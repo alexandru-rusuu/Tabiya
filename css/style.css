@@ -25,7 +25,7 @@
 :root[data-theme=dark] { color-scheme: dark; }
 
 /* board themes */
-:root, [data-board=mat] { --sq-l: #f1f5e6; --sq-d: #2f8059; --hl: rgba(255, 194, 26, .72); --grain: 0; }
+:root, [data-board=mat] { --sq-l: #f1f5e6; --sq-d: #2c7b55; --hl: rgba(255, 194, 26, .72); --grain: 0; }
 [data-board=nuc] { --sq-l: #ecd3ae; --sq-d: #a8784f; --hl: rgba(255, 196, 64, .55); --grain: .5; }
 [data-board=marmura] { --sq-l: #ebe9e4; --sq-d: #a2a7ad; --hl: rgba(255, 200, 80, .55); --grain: 0; }
 [data-board=ocean] { --sq-l: #e1ebf0; --sq-d: #5f87a3; --hl: rgba(255, 214, 90, .6); --grain: 0; }
@@ -196,7 +196,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 /* ---------------------------------------------------------------- coach */
 .coach { display: flex; align-items: center; gap: 14px; background: var(--teal); color: light-dark(#fff, #10231b); border-radius: var(--r); padding: 12px 16px 12px 12px; }
 .coach-portrait { width: 84px; height: 84px; flex: none; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
-.coach-portrait svg { width: 100%; height: 100%; display: block; animation: bob 4s ease-in-out infinite; }
+.coach-portrait svg { width: 100%; height: 100%; display: block; }
 @keyframes bob { 50% { transform: translateY(2px); } }
 .coach-name { font-weight: 700; font-size: 20px; display: flex; align-items: center; gap: 8px; }
 .rating-chip { font-size: 13px; padding: 3px 10px; border-radius: 2px; background: var(--accent); color: var(--accent-ink); }
@@ -206,8 +206,16 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .coach-status .dots span:nth-child(2) { animation-delay: .15s; }
 .coach-status .dots span:nth-child(3) { animation-delay: .3s; }
 @keyframes blink { 50% { opacity: .25; } }
-.face .ln { fill: none; stroke: #14272a; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
-.face .mood { transition: opacity .15s; }
+/* Tabiya: the head tilts with the mood, the eyes follow you (life.js sets --lx/--ly), and they blink. */
+.face .head { transform: rotate(var(--tilt, 0deg)); transform-origin: 80px 100px; }
+.face .pup { transform: translate(var(--lx, 0px), var(--ly, 0px)); transition: transform .12s ease-out; }
+.face .lids { transform-origin: 80px 61px; }
+.alive .face .head { animation: settle .35s ease-out; }
+.alive .face .lids { animation: wink-both 5.2s infinite; }
+.alive .face .zz { animation: snore 2.6s ease-in-out infinite; }
+@keyframes settle { from { transform: rotate(calc(var(--tilt, 0deg) * -.6)); } }
+@keyframes wink-both { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.08); } }
+@keyframes snore { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 
 /* ---------------------------------------------------------------- tabs and feed */
 .tabs { display: flex; gap: 4px; background: var(--bg3); padding: 4px; border-radius: 2px; }
@@ -252,7 +260,15 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .actions:empty { display: none; }
 .actions .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding: 0 14px; }
-.tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.voice { margin-left: auto; align-self: flex-start; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 10px; border: 1px solid currentColor; border-radius: 2px; background: transparent; color: inherit; font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.voice[aria-pressed=true] { background: #ffc21a; color: #10231b; border-color: #ffc21a; }
+.voice .ico { width: 18px; height: 18px; }
+#imp-text { width: 100%; box-sizing: border-box; resize: vertical; font: 15px/1.5 ui-monospace, Consolas, monospace; padding: 10px 12px; margin-top: 6px; background: var(--bg); color: var(--ink); border: 1px solid var(--ink2); border-radius: 2px; }
+.imp-note { min-height: 1.5em; margin: 8px 0; }
+#imp-sides button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-bar { height: 12px; background: var(--bg3); }
+.imp-bar i { display: block; height: 100%; width: 0; background: #ffc21a; transition: width .2s; }
 .tool {
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; min-height: 56px;
   background: var(--bg2); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ink2);
@@ -348,7 +364,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 }
 
 /* ---------------------------------------------------------------- PWA update prompt */
-.toast-action { margin-left: 10px; padding: 4px 12px; border: 0; border-radius: 2px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.toast-action { margin-left: 10px; padding: 8px 14px; min-height: 40px; border: 0; border-radius: 2px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; cursor: pointer; }
 .toast-action:disabled { opacity: .6; cursor: progress; }
 
 /* ---------------------------------------------------------------- progress */

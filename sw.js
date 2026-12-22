@@ -5,6 +5,9 @@
 // the page shows "Update available" and one reload switches everyone over.
 const VERSION = 'dev';
 const CACHE = `tabiya-${VERSION}`;
+// Voice clips are saved as they are heard and kept across updates. Change the number after re-recording.
+const VOICE_CACHE = 'tabiyavoice-1';
+const storeFor = (url) => caches.open(url.includes('/assets/voice/') ? VOICE_CACHE : CACHE);
 
 // App shell: everything needed to start a game with no network.
 // Paths are relative to the worker's scope, so the app works under a sub-path.
@@ -32,6 +35,12 @@ const SHELL = [
   'js/bot.js',
   'js/sound.js',
   'js/tabiya.js',
+  'js/life.js',
+  'js/speech.js',
+  'js/spoken.js',
+  'js/voice-index.js',
+  'js/ask.js',
+  'js/importer.js',
   'js/pwa.js',
   'js/a11y.js',
   'js/history.js',
@@ -95,9 +104,10 @@ self.addEventListener('message', (event) => {
   // missing from SHELL (a new module, the chosen piece set) are offline too.
   if (msg.type === 'CACHE_URLS' && Array.isArray(msg.urls)) {
     event.waitUntil((async () => {
-      const cache = await caches.open(CACHE);
       for (const url of msg.urls) {
-        if (!sameScope(url) || await cache.match(url)) continue;
+        if (!sameScope(url)) continue;
+        const cache = await storeFor(url);
+        if (await cache.match(url)) continue;
         try {
           const res = await fetch(url);
           if (res.ok) await cache.put(url, res);
@@ -140,7 +150,7 @@ async function fresh(request) {
 
 // Everything else in scope: cache first, then the network (and remember it).
 async function asset(request) {
-  const cache = await caches.open(CACHE);
+  const cache = await storeFor(request.url);
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);

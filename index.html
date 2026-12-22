@@ -22,7 +22,7 @@
 </head>
 <body class="home">
   <header class="top">
-    <a class="brand" href="./"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
+    <a class="brand" href="./" aria-label="Tabiya, home"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
     <nav class="site-nav" aria-label="Main">
       <a href="./" aria-current="page">Lessons</a>
       <a href="learn.html#practice">Practice</a>
@@ -44,22 +44,36 @@
       <ol id="rows"></ol>
     </section>
 
+    <section class="who" aria-labelledby="who-h">
+      <div class="who-face" id="who-face"></div>
+      <div>
+        <h2 id="who-h">I'm the spare pawn</h2>
+        <p>Every club has a set with a piece missing. Ours lost its h-pawn, so somebody turned me on a lathe from the wrong wood, and I have been a slightly different colour from the others ever since.</p>
+        <dl>
+          <dt>The staple</dt><dd>I fell off a table in a time scramble. Brass holds better than glue.</dd>
+          <dt>The pencil</dt><dd>For writing moves down. If you only take one habit from me, take that one.</dd>
+          <dt>The scarf</dt><dd id="who-scarf">Draughty club. It gets a yellow stripe for every row you finish.</dd>
+        </dl>
+      </div>
+    </section>
+
     <section class="also">
       <a href="learn.html#daily"><b>Today's three</b><span id="daily-note">Three puzzles, the same for everyone, new each day.</span></a>
       <a href="learn.html#practice"><b>Practice</b><span>Forks, pins, mates. Only original positions, and the ones you miss come back.</span></a>
-      <a href="play.html"><b>Play me</b><span>Pick a level from 400 to 3000. I tell you what I think of every move.</span></a>
+      <a href="play.html"><b>Play me</b><span>Pick a level from 400 to 3000. I tell you what I think of every move, out loud if you want.</span></a>
+      <a href="play.html?review"><b>Show me a game</b><span>Played it somewhere else? Paste it. I go through every move, and your mistakes become puzzles.</span></a>
     </section>
 
     <section class="honest">
       <h2>What it costs</h2>
-      <p>Nothing. There is no paid version, no ads and no account, because there is no server doing anything: the lessons, the puzzles and Stockfish itself run on your own device. After the first visit it works without internet too.</p>
+      <p>Nothing. There is no paid version, no ads, no account and no daily limit on anything, because there is no server doing anything: the lessons, the puzzles and Stockfish itself run on your own device. After the first visit it works without internet too.</p>
       <p>That also means your progress lives in this browser and nowhere else. To move it to another device, save it to a file and open it there.</p>
       <p class="move"><button class="btn" id="save">Save my progress</button> <button class="btn" id="open">Open a saved file</button><input type="file" id="file" accept="application/json,.json" hidden> <span id="moved" role="status"></span></p>
     </section>
   </main>
   <footer class="foot">
     <p>Tabiya is the old Arabic word for a starting position. It is also the name of the pawn.</p>
-    <p><a href="https://github.com/alexandru-rusuu/Tabiya">Source code</a> (GPL) · Engine: <a href="https://stockfishchess.org">Stockfish</a> · Pieces by Colin M.L. Burnett</p>
+    <p><a href="https://github.com/alexandru-rusuu/Tabiya">Source code</a> (GPL) · Engine: <a href="https://stockfishchess.org">Stockfish</a> · Pieces by Colin M.L. Burnett · Voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a>, a synthetic voice</p>
   </footer>
   <div class="toast hidden" id="toast"></div>
   <script type="module" src="js/home.js"></script>

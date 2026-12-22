@@ -1,5 +1,6 @@
 // The board: rendering, click & drag, animations, arrows, classification badges.
 import { CLASS_INFO } from './analysis.js';
+import { isLight } from './chesslib.js';
 
 const FILES = 'abcdefgh';
 export let PIECE_SET = 'cburnett';
@@ -86,6 +87,8 @@ export class Board {
     el.addEventListener('pointerdown', (e) => this.onDown(e));
     window.addEventListener('pointermove', (e) => this.onPointerMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
+    // A call or a system gesture can take the finger away mid-drag: put the piece back.
+    window.addEventListener('pointercancel', () => this.dropDrag());
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.grid.addEventListener('keydown', (e) => this.onKey(e));
     this.grid.addEventListener('focus', () => this.render());
@@ -112,7 +115,7 @@ export class Board {
       for (let c = 0; c < 8; c++) {
         const sq = this.squareAt(r, c);
         const div = document.createElement('div');
-        const light = (FILES.indexOf(sq[0]) + Number(sq[1])) % 2 === 1;
+        const light = isLight(sq);
         div.className = `sq ${light ? 'light' : 'dark'}`;
         let coords = '';
         if (c === 0) coords += `<span class="coord rank">${sq[1]}</span>`;
@@ -493,6 +496,13 @@ export class Board {
       d.ghost.style.left = `${e.clientX - d.size / 2}px`;
       d.ghost.style.top = `${e.clientY - d.size / 2}px`;
     }
+  }
+
+  dropDrag() {
+    if (!this.drag) return;
+    this.drag.ghost?.remove();
+    this.drag = null;
+    this.clearSelection();
   }
 
   onUp(e) {

@@ -1,6 +1,6 @@
 // Opening book (SAN). A move counts as "book" while the game still follows one of the lines.
 // Each line: [name, moves, from which ply the name applies].
-const BOOK = [
+export const BOOK = [
   ["King's Pawn Opening", 'e4', 1],
   ["Queen's Pawn Opening", 'd4', 1],
   ['Open Game', 'e4 e5', 2],

@@ -1,5 +1,6 @@
 // The front page: the course drawn as one chess board that fills up as you learn.
-import { faceSVG } from './tabiya.js';
+import { faceSVG, dress } from './tabiya.js';
+import './life.js';
 import { LESSONS, RANKS } from './lessons.js';
 import { load, update, nextLesson, today, backup, restore } from './course.js';
 
@@ -9,8 +10,6 @@ const PIECES = 'PRBQKNPk' + 'QkRPqQrK' + 'nRPqQRbP' + 'RQRrNBQQ' + 'NPBRBNBr' + 
 const img = (l) => { const p = PIECES[l.i]; return `assets/pieces/cburnett/${p === p.toUpperCase() ? 'w' : 'b'}${p.toUpperCase()}.svg`; };
 
 let state = load();
-const face = document.querySelector('#brand-face');
-if (face) face.innerHTML = faceSVG('happy', { small: true });
 
 const tiles = new Map();
 function drawBoard() {
@@ -67,11 +66,15 @@ function promotion() {
   const say = (t) => { $('now').innerHTML = `<img class="crown" src="assets/pieces/cburnett/w${t.toUpperCase()}.svg" alt=""><div><b>Tabiya is a ${crown[t]} now.</b><span>All 64 squares are yours. Thank you for the walk.</span><a class="btn accent big" href="play.html">Play again</a></div>`; };
   if (state.crown) return say(state.crown);
   $('now').innerHTML = `<div><b>I made it across.</b><span>All 64 squares. You know the rule: pick what I become.</span><p class="promote">${Object.keys(crown).map((t) => `<button class="btn" data-t="${t}" aria-label="${crown[t]}"><img src="assets/pieces/cburnett/w${t.toUpperCase()}.svg" alt=""></button>`).join('')}</p></div>`;
-  $('now').querySelectorAll('button').forEach((x) => (x.onclick = () => { state = update((s) => { s.crown = x.dataset.t; }); say(x.dataset.t); }));
+  $('now').querySelectorAll('button').forEach((x) => (x.onclick = () => { state = update((s) => { s.crown = x.dataset.t; }); draw(); }));
 }
 
 function draw() {
   state = load();
+  const stripes = dress(state.done, state.crown);
+  $('brand-face').innerHTML = faceSVG('happy', { small: true });
+  $('who-face').innerHTML = faceSVG(stripes === 8 ? 'proud' : 'neutral');
+  if (stripes) $('who-scarf').textContent = `Draughty club. ${stripes === 8 ? 'All eight yellow stripes are yours, one for each row.' : `It gets a yellow stripe for every row you finish. You have earned ${stripes} so far.`}`;
   chosen = null;
   drawBoard();
   drawRows();

@@ -3,7 +3,9 @@ import { Chess } from '../vendor/chess.js';
 import { Board, pieceImg, setPieceSet } from './board.js';
 import { Engine } from './engine.js';
 import { Sounds } from './sound.js';
-import { faceSVG } from './tabiya.js';
+import { faceSVG, dress } from './tabiya.js';
+import './life.js';
+import * as speech from './speech.js';
 import { describe } from './explain.js';
 import { uciToObj, moveToUci } from './chesslib.js';
 import { LESSONS, RANKS, lessonAt } from './lessons.js';
@@ -60,7 +62,11 @@ function show(m = null, anim = m ? animOf(m) : false) {
   board.setPosition(C.fen(), { lastMove: m, checkSq: C.inCheck() ? kingSq() : null, anim });
 }
 
+let introRead = null; // the lesson whose introduction was already read aloud
 function say(html, mood = 'neutral', kind = '') {
+  const intro = R && introRead !== R && !$('intro').classList.contains('quiet') ? $('intro').innerHTML : '';
+  introRead = R;
+  if (html !== '&nbsp;') speech.say(`<p>${intro}</p><p>${html}</p>`, { fresh: true });
   $('say').innerHTML = html;
   $('say').className = `say ${kind}`;
   $('face').innerHTML = faceSVG(mood);
@@ -339,7 +345,7 @@ async function userMove(from, to, { dragged }) {
   const good = C.isCheckmate() || (st.n === 0 && s.t === 'move' ? (s.ok === '#' ? false : s.ok.includes(m.san)) : uci === wantUci);
   if (!good) {
     if (s.t === 'puzzle') miss(s.p);
-    return back(C.isStalemate() ? 'That is stalemate: a draw.' : s.ok === '#' || s.p?.mate ? 'He can still get out.' : m.san.includes('+') ? 'He walks away from the check and nothing happens.' : 'There is something better.');
+    return back(C.isStalemate() ? 'That is stalemate: a draw.' : s.ok === '#' || s.p?.mate ? 'The king can still get out.' : m.san.includes('+') ? 'The king walks away from the check and nothing happens.' : 'There is something better.');
   }
   st.n++;
   if (!line || st.n >= line.length || C.isCheckmate()) return solved(s);
@@ -402,7 +408,7 @@ async function playOn(m, g) {
   st.n++;
   const fail = (text) => { nope(text); buttons([['Try again', step, true]]); };
   if (C.isCheckmate()) return pass(`Checkmate in ${st.n} moves.`);
-  if (C.isDraw() || C.isStalemate()) return s.goal === 'hold' ? pass('A draw. Exactly what you wanted.') : fail(C.isStalemate() ? 'Stalemate. He has no move and he is not in check, so it is a draw.' : 'That is a draw now.');
+  if (C.isDraw() || C.isStalemate()) return s.goal === 'hold' ? pass('A draw. Exactly what you wanted.') : fail(C.isStalemate() ? 'Stalemate. No legal move and no check, so it is a draw.' : 'That is a draw now.');
   const r = await st.eng.analyze(C.fen(), { depth: 14, movetime: 900 });
   if (g !== gen) return;
   if (!r?.bestmove) { say('The engine lost its place. Start over?', 'worried'); return buttons([['Start over', step, true]]); }
@@ -416,13 +422,13 @@ async function playOn(m, g) {
   const sign = st.side === 'w' ? 1 : -1;
   const v = sign * (sc.mate !== undefined ? (sc.mate > 0 ? 9999 : -9999) : sc.cp);
   if (s.goal === 'promote' && (st.up || m.promotion)) {
-    if (x.captured && (x.to === m.to || x.to === st.up)) return fail('He took it.');
+    if (x.captured && (x.to === m.to || x.to === st.up)) return fail('It got taken.');
     return pass('One of us made it.');
   }
   if (s.goal === 'hold') {
-    if (v < -350) return fail('Now he is winning. That last move let him in.');
+    if (v < -350) return fail('Now the other side is winning. That last move let them in.');
     if (st.n >= s.n || C.isDraw()) return pass('You held it. Half a point, well earned.');
-  } else if (C.isDraw() || !enough(C) || v < 120) return fail(C.isDraw() ? 'It is a draw now.' : 'The win is gone. That last move let him off.');
+  } else if (C.isDraw() || !enough(C) || v < 120) return fail(C.isDraw() ? 'It is a draw now.' : 'The win is gone. That last move let them off.');
   st.on = true;
   say(s.goal === 'hold' ? `${s.n - st.n} more ${s.n - st.n === 1 ? 'move' : 'moves'}.` : rich(s.ask), 'think');
 }
@@ -501,5 +507,8 @@ function route() {
   practiceMenu();
 }
 addEventListener('hashchange', route);
+const course = load();
+dress(course.done, course.crown);
+speech.voiceButton($('btn-voice'), (on) => { if (on) speech.say($('say').innerHTML, { fresh: true }); });
 $('brand-face').innerHTML = faceSVG('happy', { small: true });
 route();

@@ -28,7 +28,7 @@ Before calibration the slider was far too strong in the middle: 1600 measured ab
 - They are on **Stockfish's engine scale**, not FIDE, chess.com or lichess ratings. The two can differ by hundreds of points, especially at the low end.
 - **Below 1320 they are extrapolated.** Stockfish has no weaker setting, so those levels are linked to it through each other and the two simple players.
 - The strongest reference opponents ran on a limited node budget and may play below their nominal rating, which would make Tabiya's top levels look a little too high.
-- Search depth limits her, but a move is also capped at 6 seconds, so a slow phone can weaken the highest levels.
+- Search depth limits Tabiya, but a move is also capped at 6 seconds, so a slow phone can weaken the highest levels.
 
 ## Repeating it
 

@@ -6,6 +6,8 @@ export const FILES = 'abcdefgh';
 export const other = (c) => (c === 'w' ? 'b' : 'w');
 export const fileOf = (sq) => sq.charCodeAt(0) - 97;
 export const rankOf = (sq) => Number(sq[1]) - 1; // 0..7
+/** a1 is dark, h1 is light. */
+export const isLight = (sq) => (fileOf(sq) + rankOf(sq)) % 2 === 1;
 export const toSq = (f, r) => (f >= 0 && f < 8 && r >= 0 && r < 8 ? FILES[f] + (r + 1) : null);
 
 const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];

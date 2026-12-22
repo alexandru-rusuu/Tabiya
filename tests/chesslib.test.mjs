@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js';
 import {
   materialOutcome, netPieces, hangingLoss, linePressure, pawnInfo, fileState, isOutpost, phase,
-  backRankWeak, uciToSan, uciToObj, moveToUci, flipTurn, material, findKing,
+  backRankWeak, uciToSan, uciToObj, moveToUci, flipTurn, material, findKing, isLight,
 } from '../js/chesslib.js';
 
 describe('materialOutcome', () => {
@@ -159,5 +159,11 @@ describe('small helpers', () => {
     const c = new Chess();
     assert.equal(material(c, 'w'), 39);
     assert.equal(findKing(c, 'b'), 'e8');
+  });
+});
+
+describe('square colours', () => {
+  test('a1 is dark, the corner by the right hand is light, and queens start on their own colour', () => {
+    assert.deepEqual(['a1', 'h1', 'a8', 'h8', 'd1', 'd8'].map(isLight), [false, true, true, false, true, false]);
   });
 });

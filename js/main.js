@@ -11,8 +11,12 @@ import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText, 
 import { bookLookup } from './openings.js';
 import { chooseBotMove } from './bot.js';
 import { Sounds } from './sound.js';
-import { finish as finishLesson } from './course.js';
-import { faceSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
+import './life.js';
+import * as speech from './speech.js';
+import { askThreat, askScore, askPlan } from './ask.js';
+import { readPGN, reviewGame } from './importer.js';
+import { finish as finishLesson, load as loadCourse } from './course.js';
+import { faceSVG, dress, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 import {
   loadHistory, saveRecord, buildRecord, toMistake, newGameId, aggregate, sparklineSVG,
   loadPuzzleState, puzzleList, dueCount, pickNext, markPuzzle,
@@ -100,6 +104,8 @@ const asked = (() => {
 })();
 
 async function boot() {
+  const course = loadCourse();
+  dress(course.done, course.crown);
   applyLook();
   $('loading-face').innerHTML = faceSVG('think');
   $('brand-face').innerHTML = faceSVG('happy', { small: true });
@@ -119,6 +125,10 @@ async function boot() {
     return;
   }
   $('loading').classList.add('hidden');
+  if (new URLSearchParams(location.search).has('review')) {
+    restoreGame();
+    if (canLeaveGame()) return openImport();
+  }
   if (asked.rating) {
     settings.rating = asked.rating;
     openSetup();
@@ -453,6 +463,7 @@ function renderActions() {
 }
 
 function updateTools() {
+  $('btn-ask').disabled = !(S.mode === 'game' && S.phase === 'user' && S.view === null);
   if (S.mode !== 'game') {
     $('btn-hint').disabled = !(S.mode === 'train' && S.phase === 'user' && !T.done);
     $('btn-undo').disabled = true;
@@ -557,6 +568,7 @@ async function userMove(mv, animate) {
     fenBefore, fenAfter: S.chess.fen(), move: { ...move }, pending: true,
   };
   S.history.push(entry);
+  speech.hush();
   moveSound(move);
   board.announceMove('user', move.san);
   const item = pushFeed({ kind: 'user', ply: idx, san: move.san, html: '', pending: true, mood: 'think' });
@@ -615,6 +627,7 @@ async function userMove(mv, animate) {
   Object.assign(item, { pending: false, cls: entry.cls, html: entry.explanation, mood: entry.mood, ev: formatScore(postScore, S.userColor) });
   updateFeed(item);
   setMood(entry.mood);
+  speech.say(entry.explanation, { fresh: true });
   if (['brilliant', 'great'].includes(entry.cls)) tone('great');
   else if (['blunder', 'mistake', 'miss'].includes(entry.cls)) tone('bad');
   if (S.view !== null) S.view = null;
@@ -642,7 +655,7 @@ function pauseOnMistake(entry) {
   ]);
 }
 
-/** Tabiya's move is graded only after you reply, so the badge doesn't give her mistakes away. */
+/** Tabiya's move is graded only after you reply, so the badge doesn't give the mistakes away. */
 function classifyCoachMove(idx, preNext) {
   const e = S.history[idx];
   if (!e || e.by !== 'coach' || !preNext?.lines.length) return;
@@ -742,6 +755,7 @@ async function botTurn() {
   setMood(ex.mood);
   refreshBoard(animFor(move));
   if (gameOverCheck()) return;
+  if (S.chess.inCheck()) speech.say(ex.html);
 
   // The threat: what would I play if I could move again? (queued before your analysis)
   if (!S.chess.inCheck()) {
@@ -758,6 +772,7 @@ async function botTurn() {
         updateFeed(item);
         if (S.history[S.history.length - 1] === entry) setMood('smug');
       }
+      if (S.history[S.history.length - 1] === entry) speech.say(entry.explanation);
       saveGame();
     });
   }
@@ -807,8 +822,9 @@ function endGame(result, reason) {
   settlePending();
   recordGame();
   updateTools();
-  const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
+  const mood = result === 'win' ? 'proud' : result === 'lose' ? 'smug' : 'neutral';
   setMood(mood, 'Game over');
+  speech.say(`<p>${esc(reason)}. ${V.end(result)}</p>`);
   pushFeed({ kind: 'note', mood, html: `<p><b>${esc(reason)}.</b> ${V.end(result)}</p>` });
   setActions([
     { label: 'Game summary', on: showSummary },
@@ -841,7 +857,7 @@ function showSummary() {
     return `<div class="cls-row"><span class="ci" style="background:${info.color}">${info.icon}</span><span>${info.label}</span><span class="n">${you.counts[k] || 0}</span><span class="n">${coach.counts[k] || 0}</span></div>`;
   }).join('');
   const moments = S.history.map((e, i) => ({ e, i })).filter(({ e }) => e.by === 'user' && BAD.has(e.cls)).sort((a, b) => b.e.loss - a.e.loss).slice(0, 3);
-  const mood = result === 'win' ? 'wow' : result === 'lose' ? 'smug' : 'neutral';
+  const mood = result === 'win' ? 'proud' : result === 'lose' ? 'smug' : 'neutral';
   $('summary-box').innerHTML = `
     <div class="sum-head"><div class="setup-face">${faceSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
     <div class="sum-quote">${V.end(result)}</div>
@@ -850,7 +866,7 @@ function showSummary() {
       <div class="acc"><div class="v">${fmt(coach.acc)}</div><div class="l">Tabiya's accuracy</div></div>
     </div>
     <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">You</span><span class="n">Tabiya</span></div>${rows}</div>
-    ${moments.length ? `<div class="moments"><h3>Moments to review</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:#fff;font:800 10px Sora">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
+    ${moments.length ? `<div class="moments"><h3>Moments to review</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:2px;display:grid;place-items:center;color:#fff;font:800 10px Archivo">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
     <div class="modal-actions">
       <button class="btn ghost" id="sum-pgn">Copy PGN</button>
       <button class="btn" id="sum-review">Review game</button>
@@ -921,7 +937,37 @@ async function hint() {
     board.setArrows(S.arrows);
   }
   const ctx = ctxFor(S.history.length, S.userColor);
-  pushFeed({ kind: 'note', mood: 'think', html: hintText(fen, line, S.hint, ctx) + (S.hint === 1 ? '<p class="muted">Press Hint again to see the move.</p>' : '') });
+  const text = hintText(fen, line, S.hint, ctx);
+  speech.say(text, { fresh: true });
+  setMood('wink');
+  pushFeed({ kind: 'note', mood: 'wink', html: text + (S.hint === 1 ? '<p class="muted">Press Hint again to see the move.</p>' : '') });
+}
+
+/** Questions about the position on the board. Each answer is worked out from it when you ask. */
+function ask() {
+  if (S.phase !== 'user' || S.view !== null || S.mode !== 'game') return;
+  if (S.liveActions.length) return setActions([]);
+  const answer = (question, make) => async () => {
+    setActions([]);
+    const gen = S.gen;
+    const fen = S.chess.fen();
+    setStatus('Let me look', true);
+    const last = S.history[S.history.length - 1];
+    if (last?.threatPromise) await last.threatPromise;
+    const pre = await preAnalysis(fen);
+    if (gen !== S.gen || S.chess.fen() !== fen) return;
+    setStatus('Your move');
+    const html = make(fen, pre, last);
+    setMood('neutral');
+    speech.say(html, { fresh: true });
+    pushFeed({ kind: 'note', mood: 'neutral', html: `<p class="muted">${question}</p>${html}` });
+  };
+  const me = S.userColor;
+  setActions([
+    { label: 'What are you up to?', on: answer('What are you up to?', (fen, pre, last) => askThreat(fen, me, last?.threat ? threatInfo(last.threat.fen, last.threat.line, other(me)) : null)) },
+    { label: 'Who is better?', on: answer('Who is better?', (fen, pre) => askScore(fen, me, pre?.lines[0]?.score || S.evalScore)) },
+    { label: 'What should I look at?', on: answer('What should I look at?', (fen) => askPlan(fen, me)) },
+  ]);
 }
 
 function enterView(i) {
@@ -1043,7 +1089,8 @@ function restoreGame() {
 function recordGame() {
   if (S.mode !== 'game' || !S.result || !S.history.some((e) => e.by === 'user')) return;
   if (asked.lesson && (S.history.length >= 20 || S.result.result !== 'lose')) {
-    finishLesson(asked.lesson);
+    const course = finishLesson(asked.lesson);
+    dress(course.done, course.crown);
     pushFeed({ kind: 'note', mood: 'wow', html: `<p><b>${asked.lesson} is yours.</b> <a href="./">Back to the board</a></p>` });
   }
   try {
@@ -1058,7 +1105,8 @@ function recordGame() {
   }
 }
 
-const RESULT_INFO = { win: ['W', 'Win'], lose: ['L', 'Loss'], draw: ['D', 'Draw'] };
+const RESULT_INFO = { win: ['W', 'Win'], lose: ['L', 'Loss'], draw: ['D', 'Draw'], open: ['–', 'No result'] };
+const rival = (g) => (g.opponent ? esc(g.opponent) : `Tabiya ${ratingLabel(g.rating)}`);
 const fmtDate = (t) => {
   const d = new Date(t);
   const sameYear = d.getFullYear() === new Date().getFullYear();
@@ -1074,9 +1122,10 @@ function openProgress() {
     box.innerHTML = `
       <div class="sum-head"><div class="setup-face">${faceSVG('neutral')}</div><div><h2>Your progress</h2>
       <p class="sub">No finished games yet. Play a game to the end (or resign) and it shows up here, with your accuracy, your results and the mistakes you can practise.</p></div></div>
-      <div class="modal-actions"><button class="btn ghost" id="prog-close">Close</button><button class="btn accent" id="prog-play">Play a game</button></div>`;
+      <div class="modal-actions"><button class="btn ghost" id="prog-close">Close</button><button class="btn" id="prog-import">Review a game from elsewhere</button><button class="btn accent" id="prog-play">Play a game</button></div>`;
     $('progress').classList.remove('hidden');
     $('prog-close').onclick = closeProgress;
+    $('prog-import').onclick = () => { $('progress').classList.add('hidden'); openImport(); };
     $('prog-play').onclick = () => { $('progress').classList.add('hidden'); openSetup(); };
     return;
   }
@@ -1114,18 +1163,105 @@ function openProgress() {
       const [letter, word] = RESULT_INFO[g.result] || RESULT_INFO.draw;
       return `<button class="game-row" data-id="${esc(g.id)}" title="Replay this game">
         <span class="res ${g.result}" aria-label="${word}">${letter}</span>
-        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · Tabiya ${ratingLabel(g.rating)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${esc(g.reason || '')}</small></span>
+        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${esc(g.reason || '')}</small></span>
         <span class="gacc">${fmtAcc(g.acc)}<small>accuracy</small></span>
       </button>`;
     }).join('')}</div>
-    <div class="modal-actions"><button class="btn accent big" id="prog-close">Done</button></div>`;
+    <div class="modal-actions"><button class="btn" id="prog-import">Review a game from elsewhere</button><button class="btn accent big" id="prog-close">Done</button></div>`;
   $('progress').classList.remove('hidden');
   $('prog-close').onclick = closeProgress;
+  $('prog-import').onclick = () => { $('progress').classList.add('hidden'); openImport(); };
   $('prog-train').onclick = startTraining;
   box.querySelectorAll('.game-row').forEach((b) => (b.onclick = () => {
     const rec = games.find((g) => g.id === b.dataset.id);
     if (rec) openReplay(rec);
   }));
+}
+
+// ================================================================ a game played somewhere else
+let importing = null; // { stop } while a review is running
+function openImport() {
+  if (!canLeaveGame()) return;
+  let game = null;
+  const read = () => {
+    const text = $('imp-text').value;
+    $('imp-sides').classList.add('hidden');
+    $('imp-go').disabled = true;
+    game = null;
+    if (!text.trim()) return void ($('imp-note').textContent = '');
+    try {
+      game = readPGN(text);
+      $('imp-note').textContent = `${Math.ceil(game.moves.length / 2)} moves. Which side were you?`;
+      $('imp-w').textContent = `White: ${game.white}`;
+      $('imp-b').textContent = `Black: ${game.black}`;
+      $('imp-sides').classList.remove('hidden');
+      side('w');
+      $('imp-go').disabled = false;
+    } catch (e) {
+      $('imp-note').textContent = e.message;
+    }
+  };
+  let color = 'w';
+  const side = (c) => {
+    color = c;
+    $('imp-w').classList.toggle('sel', c === 'w');
+    $('imp-b').classList.toggle('sel', c === 'b');
+  };
+  $('imp-w').onclick = () => side('w');
+  $('imp-b').onclick = () => side('b');
+  $('imp-text').value = '';
+  $('imp-text').disabled = false;
+  $('imp-text').oninput = read;
+  $('imp-file').onchange = async () => {
+    const f = $('imp-file').files[0];
+    $('imp-file').value = '';
+    if (!f) return;
+    $('imp-text').value = await f.text();
+    read();
+  };
+  $('imp-open').onclick = () => $('imp-file').click();
+  $('imp-bar').classList.add('hidden');
+  $('imp-cancel').onclick = closeImport;
+  $('imp-go').onclick = async () => {
+    if (!game || importing) return;
+    const job = (importing = { stop: false });
+    $('imp-go').disabled = $('imp-text').disabled = true;
+    $('imp-sides').classList.add('hidden');
+    $('imp-bar').classList.remove('hidden');
+    $('imp-note').textContent = 'Reading your game…';
+    parkGame();
+    try {
+      const out = await reviewGame(game, color, {
+        engines: [analyzer, botEngine], voice: voice(1200), stopped: () => job.stop,
+        onProgress: (n, total) => { if (!job.stop) { $('imp-fill').style.width = `${(n / total) * 100}%`; $('imp-note').textContent = n < total ? `Position ${n} of ${total}` : 'Writing my notes…'; } },
+      });
+      if (!out || job.stop) return;
+      saveRecord(out.rec);
+      importing = null;
+      $('import').classList.add('hidden');
+      openReplay(out.rec, out.notes);
+    } catch (e) {
+      console.error(e);
+      importing = null;
+      $('imp-note').textContent = 'Something went wrong while I was reading that game. Please try again.';
+      $('imp-text').disabled = false;
+      $('imp-go').disabled = false;
+    }
+  };
+  read();
+  $('import').classList.remove('hidden');
+  $('imp-text').focus();
+}
+
+function closeImport() {
+  $('import').classList.add('hidden');
+  if (importing) {
+    importing.stop = true;
+    importing = null;
+    botEngine.cancelAll();
+  }
+  if (parked) unparkGame();
+  else if (!S.started) openSetup();
 }
 
 /** Without a game in progress, closing the progress view goes back to the setup. */
@@ -1210,7 +1346,7 @@ function unparkGame() {
 }
 
 // ================================================================ replay of a stored game
-function openReplay(rec) {
+function openReplay(rec, notes = null) {
   if (!canLeaveGame()) return;
   const c = new Chess();
   const hist = [];
@@ -1245,9 +1381,13 @@ function openReplay(rec) {
   setMood(rec.result === 'win' ? 'wow' : rec.result === 'lose' ? 'smug' : 'neutral', 'Replaying a game');
   pushFeed({
     kind: 'note', mood: 'happy',
-    html: `<p><b>Replay: ${word.toLowerCase()}</b>, ${esc(rec.reason || '')}. ${fmtDate(rec.date)}, you played ${rec.userColor === 'w' ? 'white' : 'black'} against Tabiya ${ratingLabel(rec.rating)}${rec.opening ? ` in the <i>${esc(rec.opening)}</i>` : ''}.</p><p class="muted">Step through it with ← and → or the move list. ${rec.mistakes?.length ? 'Click a moment below to jump to it.' : 'No big mistakes in this one.'}</p>`,
+    html: `<p><b>Replay: ${word.toLowerCase()}</b>, ${esc(rec.reason || '')}. ${fmtDate(rec.date)}, you played ${rec.userColor === 'w' ? 'white' : 'black'} against ${rival(rec)}${rec.opening ? ` in the <i>${esc(rec.opening)}</i>` : ''}.</p><p class="muted">Step through it with ← and → or the move list. ${notes ? 'I went through every move of yours. I talk as your opponent here, so "I" means them. The mistakes are now in your practice.' : rec.mistakes?.length ? 'Click a moment below to jump to it.' : 'No big mistakes in this one.'}</p>`,
   });
-  for (const mk of rec.mistakes || []) {
+  for (const [ply, note] of notes || []) {
+    const e = hist[ply];
+    pushFeed({ kind: 'user', ply, san: `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'} ${e.san}`, cls: e.cls, mood: note.mood, html: note.html, ev: formatScore(e.evalAfter, rec.userColor) });
+  }
+  for (const mk of notes ? [] : rec.mistakes || []) {
     const no = `${Math.floor(mk.ply / 2) + 1}${mk.ply % 2 ? '…' : '.'}`;
     const better = describe(mk.fen, uciToObj(mk.best), 'you', {}, mk.pv?.slice(1)).text;
     pushFeed({
@@ -1525,6 +1665,26 @@ function openLook() {
   $('look').classList.remove('hidden');
 }
 
+/** Left waiting long enough, Tabiya nods off. Any sign of life is enough to wake up. */
+function napping() {
+  const NAP = 150_000;
+  let timer;
+  let asleep = false;
+  const wake = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (S.phase !== 'user' || S.mode !== 'game' || S.view !== null) return wake();
+      asleep = true;
+      setMood('sleepy', 'Zzz. Take your time.');
+    }, NAP);
+    if (!asleep) return;
+    asleep = false;
+    if (S.phase === 'user' && S.mode === 'game') setMood('wow', 'I was awake. Your move');
+  };
+  for (const ev of ['pointermove', 'pointerdown', 'keydown']) addEventListener(ev, wake, { passive: true });
+  wake();
+}
+
 function setupUI() {
   $('btn-new').onclick = openSetup;
   $('btn-look').onclick = openLook;
@@ -1538,10 +1698,11 @@ function setupUI() {
     $('setup').classList.add('hidden');
     startGame();
   };
-  for (const id of ['setup', 'look', 'summary', 'progress']) {
+  for (const id of ['setup', 'look', 'summary', 'progress', 'import']) {
     $(id).addEventListener('click', (e) => {
       if (e.target !== $(id)) return;
       if (id === 'progress') closeProgress();
+      else if (id === 'import') { if (!importing && !$('imp-text').value.trim()) closeImport(); }
       else if (id !== 'setup' || S.started) $(id).classList.add('hidden');
     });
   }
@@ -1551,6 +1712,10 @@ function setupUI() {
     $('sheet').classList.toggle('hidden', t.dataset.tab !== 'sheet');
   }));
   $('btn-hint').onclick = () => (S.mode === 'train' ? trainHint() : hint());
+  $('btn-ask').onclick = ask;
+  speech.voiceButton($('btn-voice'), (on) => { if (on) speech.say(S.history[S.history.length - 1]?.explanation || '<p>Good, now you can hear me.</p>', { fresh: true }); });
+  $('setup-import').onclick = () => { $('setup').classList.add('hidden'); openImport(); };
+  napping();
   $('btn-progress').onclick = openProgress;
   $('setup-progress').onclick = () => { $('setup').classList.add('hidden'); openProgress(); };
   $('btn-undo').onclick = takeback;
@@ -1577,6 +1742,7 @@ function setupUI() {
     }
   };
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('import').classList.contains('hidden')) return closeImport();
     if (e.target.tagName === 'INPUT' || document.querySelector('.modal:not(.hidden)')) {
       if (e.key === 'Escape') document.querySelectorAll('.modal').forEach((m) => (S.started || m.id !== 'setup') && m.classList.add('hidden'));
       return;

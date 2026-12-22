@@ -100,7 +100,7 @@ const CAPTURES = ['capture', 'recapture', 'trade', 'winExchange', 'enpassant', '
 const MATERIAL_NEG = ['hangs', 'leaves', 'getPinned', 'getSkewered'];
 
 /** person: 'you' (the player's move) or 'me' (Tabiya's move). */
-function motifText(x, person) {
+export function motifText(x, person) {
   const you = person === 'you';
   const own = you ? 'yours' : 'mine';
   const theirs = you ? 'mine' : 'yours';
@@ -268,7 +268,7 @@ export function threatInfo(fenFlipped, line, color) {
 }
 
 // ------------------------------------------------------------------ lessons
-const LESSONS = {
+export const LESSONS = {
   mateAllowed: 'When your king has few free squares, any check can be deadly. Before you move, look at every check your opponent could give.',
   ignoredThreat: 'After every opponent move, first ask "what do they want to do?", and only then look for your own plan.',
   hangs: 'The golden rule: before every move, ask yourself "what can my opponent take after this?".',

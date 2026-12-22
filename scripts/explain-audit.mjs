@@ -424,7 +424,7 @@ async function auditGame(gi, [name, line]) {
     const base = { fenBefore, hist: histBefore, prev, prevWin };
     const res = await auditMove({ ...base, id: `${gi}:${i}`, san: e.move.san });
     if (res) {
-      // The same move as if Tabiya had played it (with her threat, as the app shows it).
+      // The same move as if Tabiya had played it (with the threat, as the app shows it).
       const after = new Chess(e.move.after);
       let threat = null;
       if (!after.inCheck() && !after.isGameOver()) {

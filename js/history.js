@@ -133,7 +133,7 @@ export function aggregate(games) {
   for (const g of games) {
     if (g.result === 'win') out.w++;
     else if (g.result === 'lose') out.l++;
-    else out.d++;
+    else if (g.result === 'draw') out.d++;
     if (typeof g.acc === 'number') {
       sum += g.acc;
       n++;

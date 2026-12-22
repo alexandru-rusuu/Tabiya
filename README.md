@@ -13,9 +13,11 @@ You play chess against **Tabiya**, a pawn with personality who plays at the rati
 
 Every exercise is checked by Stockfish (`npm run check`). The puzzles come from games between Tabiya's own bots: `scripts/mine-puzzles.mjs` finds positions with one winning move and `scripts/build-puzzles.mjs` sorts them into `js/puzzles.js`.
 
+The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phrase, `npm run voice` records the missing ones into `assets/voice/` (setup is at the top of `scripts/build-voice.mjs`), and `npm test` fails if a line in the course has no recording.
+
 ## Playing the coach
 
-- **One opponent, any level:** pick the rating with a slider (steps of 50) or with the shortcuts. Below ~1000 she makes beginner mistakes; at 3000 she plays the best move of a depth-16 Stockfish search. Her tone changes with the level: gentle with beginners, technical at the top.
+- **One opponent, any level:** pick the rating with a slider (steps of 50) or with the shortcuts. Below ~1000 Tabiya makes beginner mistakes; at 3000 it plays the best move of a depth-16 Stockfish search. The tone changes with the level: gentle with beginners, technical at the top.
   The slider is calibrated with real games against Stockfish at known strengths. That is an engine scale, not FIDE or online ratings, and below 1320 it is extrapolated: see [docs/calibration.md](docs/calibration.md).
 - **Every move graded:** Brilliant `!!`, Great `!`, Best `★`, Excellent `✓`, Good `•`, Book `B`, Inaccuracy `?!`, Mistake `?`, Missed win `×`, Blunder `??`. Tabiya's own moves are graded too, once you have replied.
 - **Explanations for every situation.** A tactical and positional motif engine recognises:
@@ -25,11 +27,15 @@ Every exercise is checked by Stockfish (`npm run check`). The puzzles come from 
   - opening mistakes: early queen, moving the same piece twice, a knight on the rim;
   - the end of the game: mate patterns (smothered, back-rank, queen, pawn), stalemate, repetition, insufficient material, the only legal move, getting out of check.
 
-  For every move you get what you did, what you overlooked (threats you ignored or stopped), the concrete refutation with the line and the material balance, the better move and why, plus a short lesson. If Tabiya announces a strong reply and then fails to play it, she says so.
+  For every move you get what you did, what you overlooked (threats you ignored or stopped), the concrete refutation with the line and the material balance, the better move and why, plus a short lesson. If Tabiya announces a strong reply and then fails to play it, you are told so.
 - **Retry:** after a mistake the game pauses. You can try another move, see the best move (green arrow, with Tabiya's reply in red) or carry on.
 - **Hint** in two steps (first the piece, then the move), **Undo**, **Flip board**, **Copy PGN**, **Resign**.
 - **Evaluation graph** under the board: clickable, with coloured dots at the key moments. There is also a move list with the opening name (about 120 named lines).
 - **Progress and training:** finished games are kept on your device, with your accuracy over time and most common mistakes. Your mistakes, including the ones you took back, become puzzles that return at growing intervals.
+- **Voice:** a natural English voice reads the comments and the lessons. Every phrase was recorded once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, voice "Fable"), and the page fetches only the few it needs.
+- **Ask Tabiya** during a game: what the plan is, who is better and why, what you should look at. Answers are worked out from the position.
+- **Review games from anywhere:** paste a PGN from Chess.com, Lichess or your own scoresheet. Every move is graded and explained on your device, without limits, and your mistakes become puzzles.
+- **The character:** ten expressions, eyes that follow you, a scarf that gains a stripe for each finished row, and a nap if you think for too long.
 - **Installable, works offline** after the first visit.
 - **End-of-game summary:** your accuracy and Tabiya's, the number of moves in each category and "moments to review".
 - **Appearance:**
@@ -71,8 +77,8 @@ Every push to `main` publishes the site to GitHub Pages through `.github/workflo
 | `js/chesslib.js` | Position helpers: attacked pieces, pins, pawn structure, playing out lines, material balance |
 | `js/motifs.js` | Recognises the tactical and positional motifs of a move |
 | `js/explain.js` | The English text: explanations, threats, hints, lessons |
-| `js/tabiya.js` | The character: playing strength by rating, her voice, the SVG portrait and its expressions |
-| `js/bot.js` | How Tabiya picks her move (MultiPV + weighted choice + "human" mistakes) |
+| `js/tabiya.js` | The character: playing strength by rating, way of talking, the SVG portrait and its expressions |
+| `js/bot.js` | How Tabiya picks a move (MultiPV + weighted choice + "human" mistakes) |
 | `js/openings.js` | The opening book with names, for "book" moves |
 | `js/board.js` | The board: click and drag, animations, arrows, badges |
 | `js/sound.js` | Synthesised sounds |
@@ -98,7 +104,7 @@ The special labels:
 - **Great:** the only good move; the second-best line was much worse.
 - **Brilliant:** a sound sacrifice.
 
-**Tabiya's strength** is set through the search depth, how many lines she considers, how "carefully" she picks among them and how often she plays an uncalculated move.
+**Tabiya's strength** is set through the search depth, how many lines are considered, how "carefully" one is picked and how often Tabiya plays an uncalculated move.
 
 ## License
 
