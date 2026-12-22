@@ -3,7 +3,7 @@ import { Chess } from '../vendor/chess.js';
 import { Board, pieceImg, setPieceSet } from './board.js';
 import { Engine } from './engine.js';
 import { Sounds } from './sound.js';
-import { faceSVG, dress } from './tabiya.js';
+import { faceSVG, warmFaces, dress } from './tabiya.js';
 import './life.js';
 import * as speech from './speech.js';
 import { describe } from './explain.js';
@@ -678,6 +678,7 @@ function route() {
 addEventListener('hashchange', route);
 const course = load();
 dress(course.done, course.crown);
+warmFaces();
 speech.voiceButton($('btn-voice'), (on) => { if (on) speech.say($('say').innerHTML, { fresh: true }); });
 $('brand-face').innerHTML = faceSVG('happy', { small: true });
 route();

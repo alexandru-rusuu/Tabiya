@@ -1,4 +1,4 @@
-// Tabiya: the character (a pawn with personality, no gender), playing strength by rating and way of talking.
+// Tabiya: the character (the club's spare pawn, no gender), playing strength by rating and way of talking.
 
 // The slider is calibrated against Stockfish's UCI_Elo anchors (CCRL Blitz engine scale) with real
 // games: see docs/calibration.md and scripts/calibrate.mjs. Engine-scale numbers are not FIDE or
@@ -119,47 +119,13 @@ export function voice(rating) {
 }
 
 // ------------------------------------------------------------------ portrait
-// Tabiya is the spare pawn of a club set: the h-pawn got lost and somebody turned a new one by hand.
-// Same ink outline as the pieces on the board. The details: a chip in the head held by a brass
-// staple, a stub of pencil behind the ear that isn't there, and a scarf that gets a yellow stripe for
-// every row of the course you finish. The expression still has to read at 32px.
-const INK = '#14272a';
-const WOOD = '#f6e3bd';
-const SHADE = '#e2c48f';
-const GRAIN = '#c99f63';
-const BRASS = '#ffc21a';
-const SCARF = 'var(--collar, #e4412b)';
-const L = 65; // left eye
-const R = 95; // right eye
-const EY = 61;
+// Tabiya's hair is white on one side and dark red on the other, like the two sides of a board, and the gold eyes have
+// rings. One painting (assets/tabiya, see its README), with only the eyes, brows and mouth redrawn for each expression.
+// On top of it: a blink, a yellow stripe on the scarf for every finished row of the course, and the crown at the end.
+export const MOODS = ['neutral', 'happy', 'proud', 'wow', 'think', 'worried', 'shock', 'smug', 'wink', 'sleepy'];
+const DIR = 'assets/tabiya/';
+const SHUT = ['happy', 'proud', 'wink', 'sleepy']; // nothing left to blink with
 
-const ln = (d, w = 4) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
-const shape = (d, fill, w = 3) => `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round"/>`;
-/** An open eye: the pupil sits in .pup so life.js can make it look around. */
-const eye = (x, y, r = 5.4) => `<g class="pup"><circle cx="${x}" cy="${y}" r="${r}" fill="${INK}"/><circle cx="${x - r * 0.35}" cy="${y - r * 0.4}" r="${r * 0.3}" fill="#fff"/></g>`;
-const big = (x, y, r = 9, p = 4) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="3"/><g class="pup"><circle cx="${x}" cy="${y}" r="${p}" fill="${INK}"/></g>`;
-const closed = (x, y, up) => ln(up ? `M${x - 7} ${y + 3} Q${x} ${y - 6} ${x + 7} ${y + 3}` : `M${x - 7} ${y - 1} Q${x} ${y + 5} ${x + 7} ${y - 1}`);
-const brows = (a, b2) => `<g class="brow">${ln(a, 3.6)}${ln(b2, 3.6)}</g>`;
-const open = (s) => `<g class="lids">${s}</g>`;
-const drop = `<path d="M45 38 Q38 50 45 53 Q52 50 45 38Z" fill="#8fd0e8" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/>`;
-
-// tilt: how the head is held, in degrees. face: brows, eyes and mouth. over: anything outside the face.
-const FACES = {
-  neutral: { tilt: 0, face: brows('M58 48 Q65 45 71 48', 'M89 48 Q96 45 102 48') + open(eye(L, EY) + eye(R, EY)) + ln('M73 79 Q80 83 88 78') },
-  happy: { tilt: -3, blush: 1, face: brows('M57 47 Q64 42 71 46', 'M89 46 Q96 42 103 47') + closed(L, EY, true) + closed(R, EY, true) + ln('M68 74 Q80 88 92 74') },
-  proud: { tilt: -6, blush: 1, face: brows('M57 48 Q64 43 71 47', 'M89 44 Q96 39 103 43') + closed(L, EY, false) + closed(R, EY, false) + ln('M69 76 Q82 86 92 73') },
-  wow: { tilt: -2, blush: 1, face: brows('M56 41 Q64 35 72 40', 'M88 40 Q96 35 104 41') + open(big(L, EY, 9.5, 5) + big(R, EY, 9.5, 5)) + shape('M69 76 Q80 74 91 76 Q89 91 80 91 Q71 91 69 76Z', '#7a1f1c') + '<path d="M75 88 Q80 83 85 88 Q80 91 75 88Z" fill="#ef7f74"/>' },
-  think: { tilt: 5, face: brows('M58 49 L71 50', 'M89 43 Q96 38 103 43') + open(eye(L + 2, EY - 2) + eye(R + 2, EY - 2)) + ln('M75 80 Q82 77 89 79') },
-  worried: { tilt: 3, over: drop, face: brows('M58 50 Q64 44 71 43', 'M89 43 Q96 44 102 50') + open(eye(L, EY + 1) + eye(R, EY + 1)) + ln('M70 82 Q75 76 80 80 Q85 84 90 79') },
-  shock: { tilt: -4, over: drop, face: brows('M56 41 Q63 34 70 37', 'M90 37 Q97 34 104 41') + open(big(L, EY, 10, 2.8) + big(R, EY, 10, 2.8)) + `<ellipse cx="80" cy="84" rx="6" ry="7" fill="#7a1f1c" stroke="${INK}" stroke-width="3"/>` },
-  smug: { tilt: 6, face: brows('M57 51 L72 52', 'M89 44 Q97 37 104 44') + `<path d="M57 59 H73 M87 59 H103" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>` + `<g class="pup"><path d="M60 60 A6 6 0 0 0 72 60Z M90 60 A6 6 0 0 0 102 60Z" fill="${INK}"/></g>` + ln('M73 80 Q84 84 92 74') },
-  wink: { tilt: 5, blush: 1, face: brows('M57 46 Q64 41 71 45', 'M89 51 Q96 48 103 51') + open(eye(L, EY)) + closed(R, EY + 1, true) + ln('M70 76 Q82 87 92 74') },
-  sleepy: { tilt: 11, face: brows('M58 51 Q65 49 71 51', 'M89 51 Q95 49 102 51') + closed(L, EY + 2, false) + closed(R, EY + 2, false) + `<ellipse cx="81" cy="81" rx="3.6" ry="4.4" fill="#7a1f1c" stroke="${INK}" stroke-width="2.6"/>`,
-    over: `<g class="zz" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M34 40 h9 l-9 10 h9"/><path d="M24 24 h7 l-7 8 h7"/></g>` },
-};
-export const MOODS = Object.keys(FACES);
-
-// The outfit comes from the course: stripes (0 to 8 finished rows) and a paper crown after the promotion.
 const wear = { stripes: 0, crown: false };
 export function dress(done = {}, crown = null) {
   wear.stripes = [1, 2, 3, 4, 5, 6, 7, 8].filter((r) => [...'abcdefgh'].every((f) => done[f + r])).length;
@@ -167,43 +133,26 @@ export function dress(done = {}, crown = null) {
   return wear.stripes;
 }
 
-const pencil = `<g transform="rotate(38 112 36)">${shape('M107 20 H117 V52 H107Z', BRASS, 2.6)}${shape('M107 20 L112 9 L117 20Z', WOOD, 2.6)}<path d="M110.4 12.6 L112 9 L113.6 12.6Z" fill="${INK}"/><path d="M112 21 V50" stroke="${INK}" stroke-width="1.4" opacity=".45"/></g>`;
-const crownSVG = shape('M56 34 L52 12 L66 22 L80 6 L94 22 L108 12 L104 34 Q80 24 56 34Z', BRASS) + `<path d="M60 28 Q80 20 100 28" fill="none" stroke="${INK}" stroke-width="1.6" stroke-dasharray="3 3" opacity=".6"/>`;
+/** Stripes knitted across the front of the scarf, following its folds. */
+const stripesSVG = (n) => {
+  const d = Array.from({ length: n }, (_, i) => `M${520 + i * 33} ${716 + i * 12}q${13 - i} 30 ${-2 - i * 2} 70`).join('');
+  return n ? `<g class="stripes" fill="none"><path d="${d}" stroke="#7c1410" stroke-width="17" opacity=".55"/><path d="${d}" stroke="#f2b021" stroke-width="13" stroke-dasharray="7 2.4"/></g>` : '';
+};
+const zz = '<g class="zz" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M262 262h56l-56 66h56"/><path d="M200 150h42l-42 50h42"/></g>';
 
-function scarf(stripes) {
-  let rows = '';
-  for (let i = 0; i < stripes; i++) {
-    const y = 114.5 + i * 3.6;
-    rows += `<path d="M${(63.4 - i * 0.42).toFixed(1)} ${y.toFixed(1)} l13.6 1.6" stroke="${BRASS}" stroke-width="2.1"/>`;
-  }
-  const knit = [58, 66, 74, 82, 90, 98].map((x) => `M${x} ${(104 + 4 * (1 - ((x - 78) / 22) ** 2)).toFixed(1)} l3 3.4 l3 -3.4`).join(' ');
-  return shape('M64 108 L58.5 145 L73 147 L78 110Z', SCARF, 2.8) + rows
-    + `<path d="M60.5 146 l-1 6 M64.6 147 l-.8 6 M68.8 147.4 l-.4 6 M72.4 147.4 l0 6" stroke="${INK}" stroke-width="2.2" stroke-linecap="round"/>`
-    + shape('M52 97 Q80 109 108 97 Q112 103 108 109 Q80 122 52 109 Q48 103 52 97Z', SCARF, 3)
-    + `<path d="${knit}" fill="none" stroke="${INK}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/>`;
+/** small: just the face, for sizes where only the eyes and mouth can be read. wide: the whole painting. */
+export function faceSVG(mood = 'neutral', { small = false, wide = false, stripes = wear.stripes, crown = wear.crown } = {}) {
+  const m = MOODS.includes(mood) ? mood : 'neutral';
+  const open = `class="face" role="img" aria-label="Tabiya" data-mood="${m}" preserveAspectRatio="xMidYMid slice"`;
+  if (small) return `<svg viewBox="0 0 160 160" ${open}><image href="${DIR}${m}-s.webp" width="160" height="160"/></svg>`;
+  return `<svg viewBox="${wide ? '0 0 1024 1024' : '170 50 790 790'}" ${open}><g class="pic"><image href="${DIR}${m}.webp" width="1024" height="1024"/>${SHUT.includes(m) ? '' : `<image class="blink" href="${DIR}blink.webp" x="400" y="350" width="440" height="220"/>`}${stripesSVG(stripes)}${crown ? `<image href="${DIR}crown.webp" x="480" y="0" width="450" height="250"/>` : ''}</g>${m === 'sleepy' ? zz : ''}</svg>`;
 }
 
-export function faceSVG(mood = 'neutral', { small = false, stripes = wear.stripes, crown = wear.crown } = {}) {
-  const f = FACES[mood] || FACES.neutral;
-  const body = small ? shape('M58 160 C66 132 67 118 67 104 L93 104 C93 118 94 132 102 160Z', WOOD)
-    : `<ellipse cx="80" cy="153" rx="46" ry="5" fill="#000" opacity=".18"/>
-  ${shape('M42 146 H118 V152 H42Z', '#2b7a53', 2.6)}
-  ${shape('M44 146 C44 137 51 133 59 131 C65 122 67 114 67 102 L93 102 C93 114 95 122 101 131 C109 133 116 137 116 146Z', WOOD)}
-  <path d="M90 108 C91 118 94 125 99 131 C106 133 113 137 114 144 L98 144 C99 130 92 124 90 108Z" fill="${SHADE}"/>
-  <path d="M57 132 Q80 137 103 132 M50 139 Q80 144 110 139" fill="none" stroke="${GRAIN}" stroke-width="2" stroke-linecap="round"/>`;
-  return `<svg viewBox="${small ? '26 14 108 108' : '0 0 160 160'}" class="face" role="img" aria-label="Tabiya" data-mood="${mood}">
-  ${body}
-  ${scarf(stripes)}
-  <g class="head" style="--tilt:${f.tilt}deg">
-    ${crown ? '' : pencil}
-    <circle cx="80" cy="63" r="38" fill="${WOOD}" stroke="${INK}" stroke-width="3.2"/>
-    <path d="M103 35 A36.4 36.4 0 0 1 66 96.6 A46 46 0 0 0 103 35Z" fill="${SHADE}"/>
-    <path d="M50 66 Q48 56 53 47 M55 73 Q54 70 53.6 68 M106 84 Q111 76 112 67 M101 90 Q103 88 104.4 86.6" fill="none" stroke="${GRAIN}" stroke-width="1.8" stroke-linecap="round"/>
-    <path d="M100 73 h.1 M105 70 h.1 M104 76 h.1" stroke="${GRAIN}" stroke-width="3" stroke-linecap="round"/>
-    ${crown ? crownSVG : `<path d="M75 25.5 L71.5 31 L78 35 L74.5 41.5" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M66 32.5 V36 M66 34 L84 31.5 M84 30 V33.5" fill="none" stroke="${INK}" stroke-width="5.6" stroke-linecap="round"/><path d="M66 32.5 V36 M66 34 L84 31.5 M84 30 V33.5" fill="none" stroke="${BRASS}" stroke-width="2.6" stroke-linecap="round"/>`}
-    ${f.blush ? `<ellipse cx="55" cy="74" rx="6" ry="3.6" fill="${SCARF}" opacity=".32"/><ellipse cx="105" cy="74" rx="6" ry="3.6" fill="${SCARF}" opacity=".32"/>` : ''}
-    <g class="mood">${f.face}</g>
-    ${f.over || ''}
-  </g>
-</svg>`;
+/** The small face as a plain picture, for the many comments of a long game. */
+export const faceImg = (mood = 'neutral') => `<img src="${DIR}${MOODS.includes(mood) ? mood : 'neutral'}-s.webp" alt="Tabiya" draggable="false">`;
+
+/** Fetches the expressions ahead of time, so the face never blinks out when the mood changes. */
+export function warmFaces() {
+  const load = () => MOODS.forEach((m) => { new Image().src = `${DIR}${m}.webp`; });
+  if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 4000 }); else setTimeout(load, 1500);
 }

@@ -209,15 +209,12 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .coach-status .dots span:nth-child(2) { animation-delay: .15s; }
 .coach-status .dots span:nth-child(3) { animation-delay: .3s; }
 @keyframes blink { 50% { opacity: .25; } }
-/* Tabiya: the head tilts with the mood, the eyes follow you (life.js sets --lx/--ly), and they blink. */
-.face .head { transform: rotate(var(--tilt, 0deg)); transform-origin: 80px 100px; }
-.face .pup { transform: translate(var(--lx, 0px), var(--ly, 0px)); transition: transform .12s ease-out; }
-.face .lids { transform-origin: 80px 61px; }
-.alive .face .head { animation: settle .35s ease-out; }
-.alive .face .lids { animation: wink-both 5.2s infinite; }
+/* Tabiya: the picture leans towards the pointer (life.js sets --lx/--ly) and blinks. */
+.face .pic { transform: translate(calc(var(--lx, 0px) * 5), calc(var(--ly, 0px) * 5)) scale(1.04); transform-origin: 512px 512px; transition: transform .25s ease-out; }
+.face .blink { opacity: 0; }
+.alive .face .blink { animation: blink-eyes 5.2s infinite; }
 .alive .face .zz { animation: snore 2.6s ease-in-out infinite; }
-@keyframes settle { from { transform: rotate(calc(var(--tilt, 0deg) * -.6)); } }
-@keyframes wink-both { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.08); } }
+@keyframes blink-eyes { 0%, 95.5%, 98.5%, 100% { opacity: 0; } 96.2%, 97.8% { opacity: 1; } }
 @keyframes snore { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 
 /* ---------------------------------------------------------------- tabs and feed */
@@ -229,7 +226,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .msg { display: flex; gap: 10px; margin-bottom: 14px; animation: rise .3s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 .msg .mav { width: 34px; height: 34px; border-radius: 2px; overflow: hidden; flex: none; background: var(--bg3); }
-.msg .mav svg { width: 100%; height: 100%; display: block; }
+.msg .mav svg, .msg .mav img { width: 100%; height: 100%; display: block; }
 .msg .mbody {
   flex: 1; background: var(--paper); color: var(--paper-ink); border-radius: 2px; padding: 10px 14px;
   font-size: 14.5px; line-height: 1.55; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); cursor: default;

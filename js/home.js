@@ -138,7 +138,7 @@ function draw() {
   state = load();
   const stripes = dress(state.done, state.crown);
   $('brand-face').innerHTML = faceSVG('happy', { small: true });
-  $('who-face').innerHTML = faceSVG(stripes === 8 ? 'proud' : 'neutral');
+  $('who-face').innerHTML = faceSVG(stripes === 8 ? 'proud' : 'neutral', { wide: true });
   if (stripes) $('who-scarf').textContent = `Draughty club. ${stripes === 8 ? 'All eight yellow stripes are yours, one for each row.' : `It gets a yellow stripe for every row you finish. You have earned ${stripes} so far.`}`;
   chosen = null;
   drawBoard();

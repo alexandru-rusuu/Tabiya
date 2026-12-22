@@ -32,7 +32,7 @@ addEventListener('pointermove', follow, { passive: true });
 addEventListener('pointerdown', follow, { passive: true });
 
 // Poke Tabiya and Tabiya answers.
-export const QUIPS = ['Careful. The staple is original.', 'That tickles. I think. I\'m made of wood.', 'Touch move! Now you have to play me.', 'Yes, the scarf is wool. No, you can\'t have it.', 'Stop that. I\'m calculating.', 'Poke a bishop. They love attention.', 'One square forward. That\'s all I ask.', 'If I fall off this table again, I\'m blaming you.', 'You know there is a whole board next to me?', 'I was a table leg once. Almost.'];
+export const QUIPS = ['Careful. The hairpin is original.', 'That tickles. Stop it.', 'Touch move! Now you have to play me.', 'Yes, the scarf is wool. No, you can\'t have it.', 'Stop that. I\'m calculating.', 'Poke a bishop. They love attention.', 'One square forward. That\'s all I ask.', 'Lean on this table again and I\'m blaming you.', 'You know there is a whole board next to me?', 'I was a pawn once. Look at me now.'];
 let poked = Math.floor(Math.random() * QUIPS.length);
 let bubble = null;
 addEventListener('click', (e) => {

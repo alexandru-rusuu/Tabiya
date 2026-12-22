@@ -1,6 +1,6 @@
 # Tabiya: learn chess, one square at a time
 
-You play chess against **Tabiya**, a pawn with personality who plays at the rating you choose, from **400 to 3000**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
+You play chess against **Tabiya**, the club's spare pawn, who plays at the rating you choose, from **400 to 3000**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
 
 **Play it online:** https://alexandrusu.me/Tabiya/
 
@@ -37,7 +37,7 @@ The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phras
 - **Voice:** a natural English voice reads the comments and the lessons. Every phrase was recorded once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, voice "Fable"), and the page fetches only the few it needs.
 - **Ask Tabiya** during a game: what the plan is, who is better and why, what you should look at. Answers are worked out from the position.
 - **Review games from anywhere:** paste a PGN from Chess.com, Lichess or your own scoresheet. Every move is graded and explained on your device, without limits, and your mistakes become puzzles. After any game, one button walks you through your mistakes one by one.
-- **The character:** ten expressions, eyes that follow you, a scarf that gains a stripe for each finished row, and a nap if you think for too long.
+- **The character:** an anime-style portrait with ten expressions, a scarf that gains a stripe for each finished row, and a nap if you think for too long.
 - **Installable, works offline** after the first visit.
 - **What was that worth?** After each game, a rating estimate fitted on thousands of real Lichess games, with its margin of error, and what it would have been without your worst move. Over several games it shows which part of your play is behind the rest: see [docs/estimate.md](docs/estimate.md).
 - **Switch chairs:** on any mistake in a review, take the other side and punish it yourself, or try the position again.
@@ -119,4 +119,5 @@ Tabiya is free software under the **GNU General Public License v3.0 or later** (
 - Stockfish.js (`vendor/stockfish/`) is GPLv3; see `vendor/stockfish/Copying.txt`.
 - chess.js (`vendor/chess.js`) is BSD-2; see `vendor/chess.js.LICENSE`.
 - The piece sets (`assets/pieces/`) come from the lichess project. Each has its own license, listed in `assets/pieces/LICENSES.md`. The default set (cburnett) is GPLv2+. All of them allow commercial use under their terms.
+- Tabiya's portrait (`assets/tabiya/`) was generated with the open model Animagine XL 4.0; see `assets/tabiya/README.md`.
 - The Archivo font (`assets/fonts/`) is under the SIL Open Font License.

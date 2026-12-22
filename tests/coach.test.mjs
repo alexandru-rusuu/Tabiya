@@ -1,7 +1,7 @@
 // The coach's extras: the voice, the questions you can ask, the wardrobe, and games from other sites.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { script, sayMove, clipId } from '../js/spoken.js';
 import { VOICE } from '../js/voice-index.js';
 import { LESSONS } from '../js/lessons.js';
@@ -94,6 +94,13 @@ describe('games from elsewhere', () => {
 describe('the character', () => {
   test('every mood draws', () => {
     for (const m of MOODS) assert.ok(!/undefined|NaN/.test(faceSVG(m, { stripes: 8, crown: true }) + faceSVG(m, { small: true })), m);
+  });
+  test('every expression has its pictures, and they work offline', () => {
+    const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+    for (const m of MOODS) {
+      for (const f of [`${m}.webp`, `${m}-s.webp`]) assert.ok(existsSync(new URL(`../assets/tabiya/${f}`, import.meta.url)), f);
+      assert.ok(sw.includes(`'${m}'`), `${m} in sw.js`);
+    }
   });
   test('the scarf gets one stripe per finished row', () => {
     const row = (r) => Object.fromEntries([...'abcdefgh'].map((f) => [f + r, 1]));

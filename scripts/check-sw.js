@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const src = readFileSync('sw.js', 'utf8');
 const block = src.slice(src.indexOf('const SHELL = ['), src.indexOf('];', src.indexOf('const SHELL = [')));
-const paths = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((p) => !/^[wb][KQRBNP]$/.test(p));
+const paths = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((p) => !/^([wb][KQRBNP]|[a-z]+)$/.test(p));
 const pieces = /\.map\(\(p\) => `assets\/pieces\/(\w+)\/\$\{p\}\.svg`\)/.exec(block);
 if (pieces) for (const p of ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP']) paths.push(`assets/pieces/${pieces[1]}/${p}.svg`);
 

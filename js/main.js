@@ -18,7 +18,7 @@ import { askThreat, askScore, askPlan } from './ask.js';
 import { readPGN, reviewGame } from './importer.js';
 import { rateGame, level, bandHTML } from './estimate.js';
 import { finish as finishLesson, load as loadCourse } from './course.js';
-import { faceSVG, dress, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
+import { faceSVG, faceImg, warmFaces, dress, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 import {
   loadHistory, saveRecord, buildRecord, toMistake, newGameId, aggregate, sparklineSVG,
   loadPuzzleState, puzzleList, dueCount, pickNext, markPuzzle,
@@ -115,6 +115,7 @@ async function boot() {
   dress(course.done, course.crown);
   applyLook();
   $('loading-face').innerHTML = faceSVG('think');
+  warmFaces();
   $('brand-face').innerHTML = faceSVG('happy', { small: true });
   board = new Board($('board'), { canSelect, targets, onMove: onBoardMove });
   board.setPosition(START_FEN);
@@ -386,7 +387,7 @@ function feedHTML(it) {
     ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analysing…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
     : '';
   const cls = ['msg', it.kind === 'coach' ? 'coach-move' : '', it.ply != null ? 'click' : '', it.retracted ? 'retracted' : ''].join(' ');
-  return `<div class="${cls}" data-id="${it.id}"><div class="mav">${faceSVG(it.mood || 'neutral', { small: true })}</div><div class="mbody">${head}${it.html}</div></div>`;
+  return `<div class="${cls}" data-id="${it.id}"><div class="mav">${faceImg(it.mood || 'neutral')}</div><div class="mbody">${head}${it.html}</div></div>`;
 }
 
 function renderFeed() {
