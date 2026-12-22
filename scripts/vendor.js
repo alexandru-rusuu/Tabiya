@@ -9,10 +9,10 @@ const files = [
   ['node_modules/stockfish/bin/stockfish-19-lite-single.js', 'vendor/stockfish/stockfish-19-lite-single.js'],
   ['node_modules/stockfish/bin/stockfish-19-lite-single.wasm', 'vendor/stockfish/stockfish-19-lite-single.wasm'],
   ['node_modules/stockfish/Copying.txt', 'vendor/stockfish/Copying.txt'],
-  ...['sora', 'inter'].flatMap((f) => ['latin', 'latin-ext'].map((sub) => [
-    `node_modules/@fontsource-variable/${f}/files/${f}-${sub}-wght-normal.woff2`,
-    `assets/fonts/${f}-${sub}-wght-normal.woff2`,
-  ])),
+  ...['latin', 'latin-ext'].map((sub) => [
+    `node_modules/@fontsource-variable/archivo/files/archivo-${sub}-standard-normal.woff2`,
+    `assets/fonts/archivo-${sub}-standard-normal.woff2`,
+  ]),
 ];
 for (const [from, to] of files) {
   copyFileSync(from, to);

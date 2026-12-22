@@ -5,10 +5,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const TEAL = hex('#0f6b6b');
-const BODY = hex('#efe8dc');
-const COLLAR = hex('#e4572e');
-const HEAD = hex('#f7f2e9');
+const TEAL = hex('#17603f');
+const BODY = hex('#dfe8db');
+const COLLAR = hex('#ffc21a');
+const HEAD = hex('#f7faf4');
 const INK = hex('#14272a');
 
 // --- geometry helpers, all in the 64x64 units of icon.svg -----------------

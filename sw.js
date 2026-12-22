@@ -11,9 +11,17 @@ const CACHE = `tabiya-${VERSION}`;
 const SHELL = [
   './',
   'index.html',
+  'learn.html',
+  'play.html',
   'manifest.webmanifest',
   'css/style.css',
+  'css/site.css',
   'js/main.js',
+  'js/home.js',
+  'js/learn.js',
+  'js/course.js',
+  'js/lessons.js',
+  'js/puzzles.js',
   'js/engine.js',
   'js/board.js',
   'js/analysis.js',
@@ -30,10 +38,8 @@ const SHELL = [
   'vendor/chess.js',
   'vendor/stockfish/stockfish-19-lite-single.js',
   'vendor/stockfish/stockfish-19-lite-single.wasm',
-  'assets/fonts/sora-latin-wght-normal.woff2',
-  'assets/fonts/sora-latin-ext-wght-normal.woff2',
-  'assets/fonts/inter-latin-wght-normal.woff2',
-  'assets/fonts/inter-latin-ext-wght-normal.woff2',
+  'assets/fonts/archivo-latin-standard-normal.woff2',
+  'assets/fonts/archivo-latin-ext-standard-normal.woff2',
   'assets/icon.svg',
   'assets/icons/icon-192.png',
   'assets/icons/icon-512.png',
@@ -107,19 +113,22 @@ const sameScope = (url) => typeof url === 'string' && url.startsWith(self.regist
 // index.html with old JavaScript. Updates arrive through the new worker ("Reload").
 async function page(request) {
   const cache = await caches.open(CACHE);
-  return (await cache.match(abs('index.html'))) || (await cache.match(abs('./'))) || fetch(request);
+  return (await cache.match(pageKey(request.url))) || fetch(request);
 }
 
-const isAppPage = (url) => {
-  const path = new URL(url).pathname;
-  return path === new URL(abs('./')).pathname || path === new URL(abs('index.html')).pathname;
-};
+// The page's address without ?rating=… or #e4; null if it is not one of ours.
+const PAGES = ['./', 'index.html', 'learn.html', 'play.html'].map(abs);
+function pageKey(url) {
+  const u = new URL(url);
+  const key = u.origin + u.pathname;
+  return PAGES.includes(key) ? key : null;
+}
 
 // Local development (VERSION is still 'dev'): always the files on disk, the cache only when the server is off.
 const DEV = VERSION === 'dev';
 async function fresh(request) {
   const cache = await caches.open(CACHE);
-  const key = request.mode === 'navigate' ? abs('index.html') : request;
+  const key = request.mode === 'navigate' ? pageKey(request.url) : request;
   try {
     const res = await fetch(request, request.mode === 'navigate' ? undefined : { cache: 'no-cache' });
     if (res.ok && res.type === 'basic') cache.put(key, res.clone());
@@ -144,7 +153,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || !sameScope(request.url)) return;
   if (request.mode === 'navigate') {
     // Other pages in scope (LICENSE…) go straight to the network and never replace the app page.
-    if (isAppPage(request.url)) event.respondWith(DEV ? fresh(request) : page(request));
+    if (pageKey(request.url)) event.respondWith(DEV ? fresh(request) : page(request));
     return;
   }
   // Range requests (media) would be answered with a full body; let them through.

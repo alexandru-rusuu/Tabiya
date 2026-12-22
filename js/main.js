@@ -11,6 +11,7 @@ import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText, 
 import { bookLookup } from './openings.js';
 import { chooseBotMove } from './bot.js';
 import { Sounds } from './sound.js';
+import { finish as finishLesson } from './course.js';
 import { faceSVG, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 import {
   loadHistory, saveRecord, buildRecord, toMistake, newGameId, aggregate, sparklineSVG,
@@ -24,18 +25,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const BOARD_THEMES = [
-  ['nuc', 'Walnut'], ['marmura', 'Marble'], ['ocean', 'Ocean'], ['corai', 'Coral'], ['ardezie', 'Slate'],
+  ['mat', 'Club mat'], ['nuc', 'Walnut'], ['marmura', 'Marble'], ['ocean', 'Ocean'], ['corai', 'Coral'], ['ardezie', 'Slate'],
   ['lavanda', 'Lavender'], ['cires', 'Cherry'], ['salvie', 'Sage'], ['noapte', 'Night'],
 ];
 const PIECE_SETS = [
   ['cburnett', 'Classic'], ['merida', 'Merida'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'],
-  ['pixel', 'Pixel'], ['staunty', 'Staunty (NC)'], ['maestro', 'Maestro (NC)'], ['california', 'California (NC)'], ['cardinal', 'Cardinal (NC)'],
+  ['pixel', 'Pixel'],
 ];
 const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
 
 const DEFAULTS = {
   rating: 1200, color: 'w', depth: 14, pause: true, threats: true, sound: true,
-  board: 'nuc', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
+  board: 'mat', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
 };
 const clampRating = (r) => Math.max(RATING_MIN, Math.min(RATING_MAX, Number(r) || DEFAULTS.rating));
 
@@ -91,6 +92,13 @@ let board;
 let V = voice(1200);
 
 // ================================================================ boot
+/** play.html?rating=800&lesson=h6: opened from a lesson of the course. */
+const asked = (() => {
+  const q = new URLSearchParams(location.search);
+  const r = Number(q.get('rating'));
+  return { rating: r ? clampRating(r) : 0, lesson: /^[a-h][1-8]$/.test(q.get('lesson') || '') ? q.get('lesson') : null };
+})();
+
 async function boot() {
   applyLook();
   $('loading-face').innerHTML = faceSVG('think');
@@ -111,7 +119,10 @@ async function boot() {
     return;
   }
   $('loading').classList.add('hidden');
-  if (!restoreGame()) openSetup();
+  if (asked.rating) {
+    settings.rating = asked.rating;
+    openSetup();
+  } else if (!restoreGame()) openSetup();
 }
 
 // ================================================================ look
@@ -315,7 +326,7 @@ function drawGraph() {
     <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="${ink}" stroke-opacity=".18" stroke-dasharray="3 4"/>
     ${S.history.length ? `<line x1="${X(cur)}" x2="${X(cur)}" y1="2" y2="${H - 2}" stroke="var(--accent)" stroke-width="2"/>` : ''}
     ${marks}
-    <text x="8" y="13" font-size="10" fill="${ink}" fill-opacity=".55" font-family="Sora">your advantage ↑</text>`;
+    <text x="8" y="13" font-size="10" fill="${ink}" fill-opacity=".55" font-family="Archivo">your advantage ↑</text>`;
   svg.onclick = (ev) => {
     if (!S.history.length) return;
     const rect = svg.getBoundingClientRect();
@@ -1031,6 +1042,10 @@ function restoreGame() {
 // ================================================================ history and progress
 function recordGame() {
   if (S.mode !== 'game' || !S.result || !S.history.some((e) => e.by === 'user')) return;
+  if (asked.lesson && (S.history.length >= 20 || S.result.result !== 'lose')) {
+    finishLesson(asked.lesson);
+    pushFeed({ kind: 'note', mood: 'wow', html: `<p><b>${asked.lesson} is yours.</b> <a href="./">Back to the board</a></p>` });
+  }
   try {
     const you = stats('user');
     if (!S.gameId) S.gameId = newGameId();

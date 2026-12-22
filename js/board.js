@@ -429,6 +429,7 @@ export class Board {
 
   /** Enter/Space on a square: same path as a click. */
   activate(sq) {
+    if (this.opts.onTap?.(sq)) return;
     if (this.selected && this.targetSqs.includes(sq)) {
       const from = this.selected;
       this.clearSelection();
@@ -459,6 +460,7 @@ export class Board {
     const sq = this.squareFromPoint(e.clientX, e.clientY);
     if (!sq) return;
     this.setFocusSq(sq, false);
+    if (this.opts.onTap?.(sq)) return;
     if (this.selected && this.targetSqs.includes(sq)) {
       const from = this.selected;
       this.clearSelection();

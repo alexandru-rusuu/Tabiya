@@ -1,0 +1,505 @@
+// The lesson and puzzle player: learn.html#e4, #practice, #practice/fork, #daily.
+import { Chess } from '../vendor/chess.js';
+import { Board, pieceImg, setPieceSet } from './board.js';
+import { Engine } from './engine.js';
+import { Sounds } from './sound.js';
+import { faceSVG } from './tabiya.js';
+import { describe } from './explain.js';
+import { uciToObj, moveToUci } from './chesslib.js';
+import { LESSONS, RANKS, lessonAt } from './lessons.js';
+import { PUZZLES, THEMES } from './puzzles.js';
+import { load, update, finish, today, seeded, shuffle } from './course.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+let prefs = {};
+try { prefs = JSON.parse(localStorage.getItem('tabiya.settings.v3') || '{}') || {}; } catch { /* defaults */ }
+if (['cburnett', 'merida', 'chessnut', 'fantasy', 'papercut', 'pixel'].includes(prefs.pieces)) setPieceSet(prefs.pieces);
+document.documentElement.dataset.board = prefs.board || 'mat';
+
+const sfx = new Sounds();
+sfx.enabled = prefs.sound !== false;
+let engine = null;
+const getEngine = () => (engine ||= (async () => {
+  const e = new Engine('vendor/stockfish/stockfish-19-lite-single.js');
+  await e.init();
+  return e;
+})().catch((e) => { engine = null; throw e; }));
+
+// ---------------------------------------------------------------- state
+let R = null; // what is running: { steps, at, title, … }
+let C = new Chess(); // position on the board
+let st = {}; // per-step state
+let gen = 0; // anything async from an older step gives up
+
+const board = new Board($('board'), {
+  canSelect: (sq) => st.on && !st.tap && C.get(sq)?.color === st.side,
+  targets: (sq) => [...new Set(C.moves({ square: sq, verbose: true }).map((m) => m.to))],
+  onMove: userMove,
+  onTap: (sq) => {
+    if (!st.tap) return false;
+    if (st.on) tapped(sq);
+    return true;
+  },
+});
+board.animate = prefs.anim !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const animOf = (m) => {
+  const a = [{ from: m.from, to: m.to }];
+  const r = m.color === 'w' ? 1 : 8;
+  if (m.flags.includes('k')) a.push({ from: `h${r}`, to: `f${r}` });
+  if (m.flags.includes('q')) a.push({ from: `a${r}`, to: `d${r}` });
+  return a;
+};
+const kingSq = () => C.board().flat().find((p) => p && p.type === 'k' && p.color === C.turn())?.square;
+function show(m = null, anim = m ? animOf(m) : false) {
+  board.setPosition(C.fen(), { lastMove: m, checkSq: C.inCheck() ? kingSq() : null, anim });
+}
+
+function say(html, mood = 'neutral', kind = '') {
+  $('say').innerHTML = html;
+  $('say').className = `say ${kind}`;
+  $('face').innerHTML = faceSVG(mood);
+}
+function buttons(list) {
+  $('acts').innerHTML = '';
+  for (const [label, fn, main] of list) {
+    const x = document.createElement(typeof fn === 'string' ? 'a' : 'button');
+    x.className = main ? 'btn accent big' : 'btn';
+    x.textContent = label;
+    if (typeof fn === 'string') x.href = fn;
+    else x.onclick = fn;
+    $('acts').append(x);
+  }
+}
+
+// ---------------------------------------------------------------- moving through a lesson
+const puzzlesFor = (k) => PUZZLES.filter((p) => p.themes.includes(k));
+const pid = (p) => p.fen.split(' ').slice(0, 2).join(' ');
+const asStep = (p, ask) => ({ t: 'puzzle', p, ask });
+
+function expand(lesson) {
+  const out = [];
+  for (const s of lesson.steps) {
+    if (s.t !== 'theme') { out.push(s); continue; }
+    const used = new Set(out.filter((x) => x.p).map((x) => pid(x.p)));
+    const pool = puzzlesFor(s.k).filter((p) => !used.has(pid(p))).sort((a, b) => a.level - b.level);
+    const easy = pool.slice(0, Math.max(s.n * 3, Math.ceil(pool.length / 2)));
+    for (const p of shuffle(easy, Math.random).slice(0, s.n).sort((a, b) => a.level - b.level)) out.push(asStep(p, s.ask));
+  }
+  return out;
+}
+
+function openLesson(sq) {
+  const l = lessonAt(sq);
+  R = { lesson: l, title: l.title, kicker: `${l.sq} · ${RANKS[l.rank][0]}`, steps: expand(l), at: 0, clean: true };
+  $('intro').innerHTML = rich(l.intro);
+  head();
+  step();
+}
+function openSet(title, kicker, steps, extra = {}) {
+  R = { title, kicker, steps, at: 0, clean: true, ...extra };
+  $('intro').textContent = '';
+  head();
+  step();
+}
+function head() {
+  document.title = `${R.title} · Tabiya`;
+  $('title').textContent = R.title;
+  $('kicker').textContent = R.kicker;
+  $('lesson').classList.remove('hidden');
+  $('pick').classList.add('hidden');
+  $('stage').classList.remove('hidden');
+}
+function ticks() {
+  $('ticks').innerHTML = R.endless ? '' : R.steps.map((_, i) => `<i class="${i < R.at ? 'past' : i === R.at ? 'cur' : ''}"></i>`).join('');
+  $('ticks').setAttribute('aria-label', R.endless ? '' : `Step ${Math.min(R.at + 1, R.steps.length)} of ${R.steps.length}`);
+}
+
+function step() {
+  gen++;
+  engine?.then((e) => e.cancelAll()).catch(() => {});
+  if (R.endless && R.at >= R.steps.length) R.steps.push(R.more());
+  ticks();
+  if (R.at >= R.steps.length) return done();
+  const s = R.steps[R.at];
+  st = { s, on: false, tries: 0, hints: 0, n: 0 };
+  board.setArrows([]);
+  board.setMarks([]);
+  board.setBadge(null);
+  board.clearSelection();
+  $('opts').innerHTML = '';
+  $('intro').classList.toggle('quiet', R.at > 0);
+  ({ take: startTake, tap: startTap, ask: startAsk, move: startMove, puzzle: startPuzzle, play: startPlay, line: startLine, game: startGame })[s.t](s);
+}
+const next = () => { R.at++; step(); };
+
+function pass(why) {
+  st.on = false;
+  sfx.play('great');
+  const word = pick(['Yes.', 'Exactly.', 'That\'s it.', 'Good.', 'Right.']);
+  say(`<b>${word}</b> ${rich(why || '')}`, 'happy', 'good');
+  const last = R.at === R.steps.length - 1 && !R.endless;
+  buttons([[last ? 'Finish' : 'Next', next, true]]);
+  $('acts').firstChild.focus({ preventScroll: true });
+}
+function nope(text) {
+  st.tries++;
+  R.clean = false;
+  sfx.play('bad');
+  say(`<b>Not that.</b> ${rich(text || 'Look again.')}`, 'worried', 'bad');
+}
+function pos(fen, side, last = null) {
+  C = new Chess(fen, { skipValidation: true });
+  st.side = side || C.turn();
+  if (!R.keepSide || !st.s.p) board.setOrientation(st.side);
+  show(null);
+  if (last) board.setPosition(fen, { lastMove: last, checkSq: C.inCheck() ? kingSq() : null });
+}
+
+// ---------------------------------------------------------------- step types
+function startTake(s) {
+  pos(s.fen, 'w');
+  st.on = true;
+  say(rich(s.ask));
+  buttons([]);
+}
+function startTap(s) {
+  pos(s.fen, 'w');
+  Object.assign(st, { tap: true, on: true, hit: new Set() });
+  board.el.classList.toggle('quiz', R.lesson?.sq === 'a1');
+  say(rich(s.ask), 'think');
+  buttons([['Show me', () => { R.clean = false; board.setMarks(s.sq); pass(s.why); }]]);
+}
+function tapped(sq) {
+  const s = st.s;
+  if (!s.sq.includes(sq)) {
+    st.tries++;
+    R.clean = false;
+    sfx.play('bad');
+    say(`That is <b>${sq}</b>. ${rich(s.ask)}`, 'worried', 'bad');
+    return;
+  }
+  st.hit.add(sq);
+  board.setMarks([...st.hit]);
+  if (st.hit.size === s.sq.length) pass(s.why);
+  else sfx.play('move');
+}
+function startAsk(s) {
+  pos(s.fen, new Chess(s.fen, { skipValidation: true }).turn());
+  say(rich(s.ask), 'think');
+  buttons([]);
+  s.a.forEach((a, i) => {
+    const x = document.createElement('button');
+    x.className = 'opt';
+    x.textContent = a;
+    x.onclick = () => {
+      $('opts').querySelectorAll('button').forEach((y, j) => { y.disabled = true; y.classList.toggle('right', j === s.i); });
+      if (i === s.i) return pass(s.why);
+      x.classList.add('wrong');
+      nope(s.why);
+      buttons([['Got it', next, true]]);
+    };
+    $('opts').append(x);
+  });
+}
+function startMove(s) {
+  pos(s.fen);
+  st.on = true;
+  say(rich(s.ask), 'think');
+  buttons([['Hint', hint]]);
+}
+function startPuzzle(s) {
+  const p = s.p;
+  pos(p.fen, null, p.prev ? { from: p.prev.slice(0, 2), to: p.prev.slice(2, 4) } : null);
+  st.on = true;
+  say(`${st.side === 'w' ? 'White' : 'Black'} to move. ${rich(s.ask || 'Find the best move.')}`, 'think');
+  buttons([['Hint', hint]]);
+}
+function startLine(s) {
+  pos(new Chess().fen(), s.side);
+  st.k = 0;
+  say(s.side === 'w' ? 'Play the moves on the board. I\'ll take the other side.' : 'You are Black. I start.');
+  lineNext();
+}
+async function lineNext() {
+  const s = st.s;
+  const g = gen;
+  if (st.k >= s.moves.length) return pass(s.notes[st.k - 1] || 'That is the setup.');
+  if (C.turn() !== s.side) {
+    await sleep(500);
+    if (g !== gen) return;
+    show(C.move(s.moves[st.k++]));
+    sfx.play('move');
+    return lineNext();
+  }
+  const m = new Chess(C.fen()).move(s.moves[st.k]);
+  st.want = m;
+  st.on = true;
+  board.setArrows([{ from: m.from, to: m.to, color: 'alt' }]);
+  $('say').insertAdjacentHTML('beforeend', `<p>Play <b>${esc(m.san)}</b>.</p>`);
+  buttons([]);
+}
+function startGame(s) {
+  C = new Chess();
+  board.setOrientation('w');
+  show(null);
+  const done = load().done[R.lesson.sq];
+  say(done ? 'You have played this one. Again?' : 'Play it to the end and this square is yours. If it goes badly, resign and try again: it still counts once you have made ten moves.', 'happy');
+  buttons([['Play', `play.html?rating=${s.rating}&lesson=${R.lesson.sq}`, true]]);
+}
+async function startPlay(s) {
+  const g = gen;
+  pos(s.fen);
+  say(rich(s.ask), 'think');
+  buttons([['Hint', hint], ['Start over', step]]);
+  try {
+    st.eng = await getEngine();
+  } catch {
+    if (g === gen) { say('Stockfish could not start here. You can skip this one.', 'worried', 'bad'); buttons([['Skip', next, true]]); }
+    return;
+  }
+  if (g === gen) st.on = true;
+}
+
+// ---------------------------------------------------------------- the user moves
+function choosePromotion(color) {
+  return new Promise((resolve) => {
+    const el = $('promo');
+    el.innerHTML = '';
+    for (const [t, name] of [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']]) {
+      const x = document.createElement('button');
+      x.innerHTML = pieceImg(color, t);
+      x.setAttribute('aria-label', name);
+      x.onclick = () => { el.classList.add('hidden'); resolve(t); };
+      el.append(x);
+    }
+    el.classList.remove('hidden');
+    el.firstChild.focus();
+  });
+}
+
+async function userMove(from, to, { dragged }) {
+  if (!st.on) return;
+  const g = gen;
+  let promotion;
+  if (C.moves({ square: from, verbose: true }).some((m) => m.to === to && m.promotion)) promotion = await choosePromotion(st.side);
+  if (g !== gen || !st.on) return;
+  const before = C.fen();
+  const m = C.move({ from, to, promotion });
+  board.setArrows([]);
+  board.setMarks([]);
+  show(m, dragged ? false : animOf(m));
+  sfx.move(m);
+  const back = async (text) => {
+    nope(text);
+    st.on = false;
+    await sleep(600);
+    if (g !== gen) return;
+    C = new Chess(before, { skipValidation: true });
+    show(null, [{ from: m.to, to: m.from }]);
+    st.on = true;
+  };
+  const s = st.s;
+
+  if (s.t === 'take') {
+    st.n++;
+    const left = C.board().flat().filter((p) => p && p.color === 'b').length;
+    if (!left) return pass(`${st.n} moves.`);
+    if (!m.captured || st.n >= s.max) {
+      st.on = false;
+      nope(m.captured ? 'Out of moves.' : 'Every move has to take something.');
+      await sleep(900);
+      if (g === gen) { st.n = 0; pos(s.fen, 'w'); st.on = true; }
+      return;
+    }
+    const f = C.fen().split(' ');
+    f[1] = 'w';
+    f[3] = '-';
+    C = new Chess(f.join(' '), { skipValidation: true });
+    return;
+  }
+  if (s.t === 'line') {
+    if (m.san !== st.want.san) return back(`This line goes ${st.want.san}.`).then(() => g === gen && board.setArrows([{ from: st.want.from, to: st.want.to, color: 'alt' }]));
+    st.on = false;
+    const note = s.notes[st.k++];
+    say(note ? rich(note) : '&nbsp;', 'happy');
+    return lineNext();
+  }
+  if (s.t === 'play') return playOn(m, g);
+
+  // move and puzzle steps
+  const line = s.t === 'puzzle' ? s.p.line : s.line;
+  const uci = moveToUci(m);
+  const wantUci = line && (s.t === 'puzzle' ? line[st.n] : sanAt(before, line[st.n]));
+  const good = C.isCheckmate() || (st.n === 0 && s.t === 'move' ? (s.ok === '#' ? false : s.ok.includes(m.san)) : uci === wantUci);
+  if (!good) {
+    if (s.t === 'puzzle') miss(s.p);
+    return back(C.isStalemate() ? 'That is stalemate: a draw.' : s.ok === '#' || s.p?.mate ? 'He can still get out.' : m.san.includes('+') ? 'He walks away from the check and nothing happens.' : 'There is something better.');
+  }
+  st.n++;
+  if (!line || st.n >= line.length || C.isCheckmate()) return solved(s);
+  st.on = false;
+  say(pick(['Good. And now?', 'Yes. Keep going.', 'Right. Finish it.']), 'happy');
+  await sleep(450);
+  if (g !== gen) return;
+  const r = C.move(s.t === 'puzzle' ? uciToObj(line[st.n]) : line[st.n]);
+  st.n++;
+  show(r);
+  sfx.move(r);
+  if (st.n >= line.length) return solved(s);
+  st.on = true;
+}
+const sanAt = (fen, san) => moveToUci(new Chess(fen, { skipValidation: true }).move(san));
+
+function solved(s) {
+  if (s.t !== 'puzzle') return pass(s.why);
+  const p = s.p;
+  const clean = !st.tries && !st.hints;
+  update((c) => {
+    c.tried++;
+    if (clean) c.solved++;
+    if (clean) c.missed = c.missed.filter((x) => x !== pid(p));
+  });
+  if (R.streak !== undefined) R.streak = clean ? R.streak + 1 : 0;
+  const idea = p.mate ? '' : describe(p.fen, uciToObj(p.line[0]), 'you', {}, p.line.slice(1)).text;
+  pass(p.mate ? 'Checkmate.' : idea ? `${idea[0].toUpperCase()}${idea.slice(1)}.` : '');
+  if (R.streak > 1) $('say').insertAdjacentHTML('beforeend', `<p>${R.streak} in a row.</p>`);
+}
+const miss = (p) => update((c) => { if (!c.missed.includes(pid(p))) c.missed = [...c.missed, pid(p)].slice(-200); });
+
+async function hint() {
+  if (!st.on) return;
+  const s = st.s;
+  const g = gen;
+  R.clean = false;
+  let u;
+  if (s.t === 'puzzle') { u = s.p.line[st.n]; miss(s.p); } else if (s.t === 'move') {
+    u = s.ok === '#' ? moveToUci(C.moves({ verbose: true }).find((m) => m.san.endsWith('#'))) : sanAt(C.fen(), st.n ? s.line[st.n] : s.ok[0]);
+  } else {
+    const fen = C.fen();
+    const r = await st.eng.analyze(fen, { depth: 16, multipv: s.goal === 'promote' ? 4 : 1, movetime: 1500 });
+    if (g !== gen || C.fen() !== fen) return;
+    // Several moves win a pawn race; suggest the one that shows progress.
+    const won = (l) => (l.score.mate ?? l.score.cp / 500) * (st.side === 'w' ? 1 : -1) >= 1;
+    const push = s.goal === 'promote' && r?.lines.find((l) => C.get(l.move.slice(0, 2))?.type === 'p' && won(l));
+    u = push ? push.move : r?.bestmove;
+  }
+  if (!u) return;
+  if (st.hints++ % 2 === 0) board.setMarks([u.slice(0, 2)]);
+  else board.setArrows([{ from: u.slice(0, 2), to: u.slice(2, 4), color: 'alt' }]);
+}
+
+// ---------------------------------------------------------------- playing it out against Stockfish
+const enough = (c) => c.board().flat().some((p) => p && p.color === st.side && 'qrp'.includes(p.type));
+async function playOn(m, g) {
+  const s = st.s;
+  st.on = false;
+  st.n++;
+  const fail = (text) => { nope(text); buttons([['Try again', step, true]]); };
+  if (C.isCheckmate()) return pass(`Checkmate in ${st.n} moves.`);
+  if (C.isDraw() || C.isStalemate()) return s.goal === 'hold' ? pass('A draw. Exactly what you wanted.') : fail(C.isStalemate() ? 'Stalemate. He has no move and he is not in check, so it is a draw.' : 'That is a draw now.');
+  const r = await st.eng.analyze(C.fen(), { depth: 14, movetime: 900 });
+  if (g !== gen) return;
+  if (!r?.bestmove) { say('The engine lost its place. Start over?', 'worried'); return buttons([['Start over', step, true]]); }
+  await sleep(250);
+  if (g !== gen) return;
+  const x = C.move(uciToObj(r.bestmove));
+  show(x);
+  sfx.move(x);
+  if (C.isCheckmate()) return fail('That was checkmate, on you.');
+  const sc = r.lines[0]?.score || { cp: 0 };
+  const sign = st.side === 'w' ? 1 : -1;
+  const v = sign * (sc.mate !== undefined ? (sc.mate > 0 ? 9999 : -9999) : sc.cp);
+  if (s.goal === 'promote' && (st.up || m.promotion)) {
+    if (x.captured && (x.to === m.to || x.to === st.up)) return fail('He took it.');
+    return pass('One of us made it.');
+  }
+  if (s.goal === 'hold') {
+    if (v < -350) return fail('Now he is winning. That last move let him in.');
+    if (st.n >= s.n || C.isDraw()) return pass('You held it. Half a point, well earned.');
+  } else if (C.isDraw() || !enough(C) || v < 120) return fail(C.isDraw() ? 'It is a draw now.' : 'The win is gone. That last move let him off.');
+  st.on = true;
+  say(s.goal === 'hold' ? `${s.n - st.n} more ${s.n - st.n === 1 ? 'move' : 'moves'}.` : rich(s.ask), 'think');
+}
+
+// ---------------------------------------------------------------- the end of a lesson or set
+function done() {
+  st = { on: false };
+  $('opts').innerHTML = '';
+  sfx.play('great');
+  if (R.lesson) {
+    const l = R.lesson;
+    if (l.steps.at(-1).t !== 'game') finish(l.sq);
+    const n = LESSONS[l.i + 1];
+    say(`<b class="own">${l.sq} is yours.</b> <span class="keep">${rich(l.keep)}</span>`, 'wow', 'good');
+    buttons([...(n ? [[`Next: ${n.title}`, `#${n.sq}`, true]] : []), ['Back to the board', './']]);
+    return;
+  }
+  if (R.daily) update((c) => { c.days[today()] = R.clean ? 2 : 1; });
+  say(R.daily ? `<b>Done for today.</b> ${R.clean ? 'All three, first try.' : 'The ones you missed are waiting in Practice.'} New ones tomorrow.` : '<b>That\'s all of them.</b>', 'happy', 'good');
+  buttons([['Back to the board', './', true], ['More practice', '#practice']]);
+}
+
+// ---------------------------------------------------------------- practice
+function practiceMenu() {
+  gen++;
+  document.title = 'Practice · Tabiya';
+  $('lesson').classList.add('hidden');
+  $('stage').classList.add('hidden');
+  $('pick').classList.remove('hidden');
+  const c = load();
+  const again = c.missed.length;
+  $('pick').innerHTML = `<h1>Practice</h1>
+    <p class="lead">${PUZZLES.length} positions from games between my own practice bots. Every one has a single winning move, checked by Stockfish.</p>
+    <ul class="themes">
+      ${again ? `<li><a href="#practice/again"><b>The ones you missed</b><span>${again}</span></a></li>` : ''}
+      <li><a href="#practice/all"><b>A bit of everything</b><span>${PUZZLES.length}</span></a></li>
+      ${THEMES.map(([k, name]) => [k, name, puzzlesFor(k).length]).filter((x) => x[2]).map(([k, name, n]) => `<li><a href="#practice/${k}"><b>${name}</b><span>${n}</span></a></li>`).join('')}
+    </ul>
+    ${c.tried ? `<p class="lead">You have solved ${c.solved} of ${c.tried} on the first try.</p>` : ''}`;
+}
+function practise(k) {
+  const missed = new Set(load().missed);
+  const pool = k === 'again' ? PUZZLES.filter((p) => missed.has(pid(p))) : k === 'all' ? PUZZLES : puzzlesFor(k);
+  if (!pool.length) return (location.hash = '#practice');
+  const name = k === 'again' ? 'The ones you missed' : k === 'all' ? 'A bit of everything' : THEMES.find((t) => t[0] === k)?.[1] || 'Practice';
+  if (k === 'again') return openSet(name, 'Practice', shuffle(pool, Math.random).slice(0, 10).map((p) => asStep(p)));
+  let bag = [];
+  let level = 2;
+  const more = () => {
+    // Drift towards harder ones while you are getting them right.
+    level = Math.max(1, Math.min(9, level + (R?.streak ? 0.6 : -0.5)));
+    if (!bag.length) bag = shuffle(pool, Math.random);
+    bag.sort((a, b) => Math.abs(a.level - level) - Math.abs(b.level - level));
+    return asStep(bag.splice(Math.floor(Math.random() * Math.min(5, bag.length)), 1)[0]);
+  };
+  R = null;
+  openSet(name, 'Practice', [more()], { endless: true, more, streak: 0 });
+}
+function daily() {
+  const day = today();
+  const rnd = seeded(day);
+  const steps = [[1, 2], [3, 4], [5, 9]].map(([a, b]) => pick2(PUZZLES.filter((p) => p.level >= a && p.level <= b), rnd)).filter(Boolean).map((p) => asStep(p));
+  openSet('Today\'s three', new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), steps, { daily: true });
+}
+const pick2 = (a, rnd) => a[Math.floor(rnd() * a.length)];
+
+function route() {
+  $('promo').classList.add('hidden');
+  board.el.classList.remove('quiz');
+  const h = decodeURIComponent(location.hash.slice(1));
+  scrollTo(0, 0);
+  document.querySelectorAll('.site-nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href').endsWith('#practice') && !/^[a-h][1-8]$/.test(h)));
+  if (lessonAt(h)) return openLesson(h);
+  if (h === 'daily') return daily();
+  if (h.startsWith('practice/')) return practise(h.slice(9));
+  practiceMenu();
+}
+addEventListener('hashchange', route);
+$('brand-face').innerHTML = faceSVG('happy', { small: true });
+route();

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lesson · Tabiya</title>
+  <meta name="description" content="Learn chess from zero, free, in your browser. 64 short lessons, one for each square of the board, original puzzles and a coach who explains every move. No account, no ads.">
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#17603f">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body class="learn">
+  <header class="top">
+    <a class="brand" href="./"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="./">Lessons</a>
+      <a href="learn.html#practice">Practice</a>
+      <a href="play.html">Play</a>
+    </nav>
+  </header>
+  <main class="player-page">
+    <div class="board-shell" id="stage"><div id="board"></div><div id="promo" class="promo hidden"></div></div>
+    <section class="talk" id="lesson">
+      <p class="kicker" id="kicker"></p>
+      <h1 id="title"></h1>
+      <div class="ticks" id="ticks" role="img"></div>
+      <p class="intro" id="intro"></p>
+      <div class="speaker"><div class="face-box" id="face"></div><div class="say" id="say" aria-live="polite"></div></div>
+      <div class="opts" id="opts"></div>
+      <div class="acts" id="acts"></div>
+    </section>
+    <section class="pick hidden" id="pick"></section>
+  </main>
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="js/learn.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>

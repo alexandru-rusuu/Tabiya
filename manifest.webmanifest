@@ -1,14 +1,14 @@
 {
-  "name": "Tabiya — chess coach",
+  "name": "Tabiya: learn chess",
   "short_name": "Tabiya",
-  "description": "Play chess against a coach who explains every move in plain English. Works offline.",
+  "description": "64 short lessons, original puzzles and a coach who explains every move. Free, works offline.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0d2326",
-  "theme_color": "#0d2326",
+  "background_color": "#17603f",
+  "theme_color": "#17603f",
   "lang": "en",
   "categories": ["games", "education"],
   "icons": [

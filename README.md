@@ -1,10 +1,19 @@
-# Tabiya: chess with a coach who explains everything
+# Tabiya: learn chess, one square at a time
 
 You play chess against **Tabiya**, a pawn with personality who plays at the rating you choose, from **400 to 3000**. **Stockfish** runs right in your browser and analyses every move, and Tabiya tells you how good it was and **why**.
 
 **Play it online:** https://alexandrusu.me/Tabiya/
 
-## Features
+## The course
+
+- **The front page is a chess board, and the board is the course:** 64 squares, 64 short lessons, from how a rook walks (b1) to how a rook ending is won (e7). A finished square gets its piece.
+- **You learn on the board:** tap squares, take pieces, find moves, play openings move by move, and finish endings against Stockfish.
+- **Practice:** original puzzles by theme, three daily ones, and the ones you missed until you get them.
+- **Free, no account, no server.** Everything runs in the browser. Progress stays on the device and can be saved to a file and opened elsewhere.
+
+Every exercise is checked by Stockfish (`npm run check`). The puzzles come from games between Tabiya's own bots: `scripts/mine-puzzles.mjs` finds positions with one winning move and `scripts/build-puzzles.mjs` sorts them into `js/puzzles.js`.
+
+## Playing the coach
 
 - **One opponent, any level:** pick the rating with a slider (steps of 50) or with the shortcuts. Below ~1000 she makes beginner mistakes; at 3000 she plays the best move of a depth-16 Stockfish search. Her tone changes with the level: gentle with beginners, technical at the top.
   The slider is calibrated with real games against Stockfish at known strengths. That is an engine scale, not FIDE or online ratings, and below 1320 it is extrapolated: see [docs/calibration.md](docs/calibration.md).
@@ -24,8 +33,8 @@ You play chess against **Tabiya**, a pawn with personality who plays at the rati
 - **Installable, works offline** after the first visit.
 - **End-of-game summary:** your accuracy and Tabiya's, the number of moves in each category and "moments to review".
 - **Appearance:**
-  - 9 board themes: Walnut, Marble, Ocean, Coral, Slate, Lavender, Cherry, Sage, Night;
-  - 10 piece sets;
+  - 10 board themes: Club mat, Walnut, Marble, Ocean, Coral, Slate, Lavender, Cherry, Sage, Night;
+  - 6 piece sets;
   - light or dark mode;
   - coordinates, legal-move dots, animations and sounds, each with its own switch.
 - Smooth piece animations (captured pieces fade out, a piece dropped on an illegal square slides back) and synthesised sounds (wood on wood, a heavier double knock for captures, a bell for check, marimba for the big moments).
@@ -70,7 +79,9 @@ Every push to `main` publishes the site to GitHub Pages through `.github/workflo
 | `js/history.js` | Stored games, progress and puzzles from your mistakes |
 | `js/a11y.js` | Keyboard and screen-reader support |
 | `js/pwa.js`, `sw.js` | Installing, offline play and updates |
-| `js/main.js` | Game flow and interface |
+| `js/lessons.js`, `js/puzzles.js` | The course and the puzzles |
+| `js/learn.js`, `js/home.js`, `js/course.js` | Lesson and puzzle player, front page, progress |
+| `js/main.js` | The game against the coach |
 
 **Classification** compares the win percentage after the best move with the one after your move (the lichess formula). The thresholds:
 
@@ -95,5 +106,5 @@ Tabiya is free software under the **GNU General Public License v3.0 or later** (
 
 - Stockfish.js (`vendor/stockfish/`) is GPLv3; see `vendor/stockfish/Copying.txt`.
 - chess.js (`vendor/chess.js`) is BSD-2; see `vendor/chess.js.LICENSE`.
-- The piece sets (`assets/pieces/`) come from the lichess project. Each has its own license, listed in `assets/pieces/LICENSES.md`. The default set (cburnett) is GPLv2+. The four sets marked **(NC)** in the app are CC BY-NC-SA, so for non-commercial use only.
-- The Sora and Inter fonts (`assets/fonts/`) are under the SIL Open Font License.
+- The piece sets (`assets/pieces/`) come from the lichess project. Each has its own license, listed in `assets/pieces/LICENSES.md`. The default set (cburnett) is GPLv2+. All of them allow commercial use under their terms.
+- The Archivo font (`assets/fonts/`) is under the SIL Open Font License.

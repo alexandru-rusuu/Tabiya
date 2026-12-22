@@ -24,7 +24,7 @@ const TYPES = {
   '.md': 'text/plain; charset=utf-8',
 };
 // Only these top-level entries are ever served.
-const PUBLIC = new Set(['index.html', 'css', 'js', 'vendor', 'assets', 'manifest.webmanifest', 'sw.js', 'LICENSE']);
+const PUBLIC = new Set(['index.html', 'learn.html', 'play.html', 'css', 'js', 'vendor', 'assets', 'manifest.webmanifest', 'sw.js', 'LICENSE']);
 // Big files that never change for a given version: cache them for a week.
 const LONG_CACHE = /^(vendor|assets)\//;
 

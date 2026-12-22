@@ -148,11 +148,11 @@ export function faceSVG(mood = 'neutral', { small = false } = {}) {
   <ellipse cx="80" cy="150" rx="44" ry="6" fill="#000" opacity=".16"/>
   <path d="M50 150 C50 128 60 112 66 100 L94 100 C100 112 110 128 110 150Z" fill="#efe8dc"/>
   <path d="M84 100 L94 100 C100 112 110 128 110 150 L92 150 C94 132 90 114 84 100Z" fill="#000" opacity=".07"/>
-  <rect x="56" y="96" width="48" height="11" rx="5.5" fill="var(--accent, #e4572e)"/>
+  <rect x="56" y="96" width="48" height="11" rx="5.5" fill="var(--collar, #e4412b)"/>
   <circle cx="80" cy="64" r="38" fill="#f7f2e9"/>
   <path d="M100 32 A38 38 0 0 1 80 102 A44 44 0 0 0 100 32Z" fill="#000" opacity=".06"/>
-  <ellipse cx="57" cy="74" rx="6" ry="3.5" fill="var(--accent, #e4572e)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
-  <ellipse cx="103" cy="74" rx="6" ry="3.5" fill="var(--accent, #e4572e)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
+  <ellipse cx="57" cy="74" rx="6" ry="3.5" fill="var(--collar, #e4412b)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
+  <ellipse cx="103" cy="74" rx="6" ry="3.5" fill="var(--collar, #e4412b)" opacity="${mood === 'happy' || mood === 'wow' ? '.35' : '0'}"/>
   <g class="mood">${face}</g>
 </svg>`;
 }
