@@ -64,7 +64,9 @@ function drawPlay() {
   } catch { /* nothing readable saved: the defaults are fine */ }
   $('play-face').innerHTML = faceSVG('happy');
   $('play-word').textContent = going ? 'Keep playing' : 'Play';
-  $('play-note').textContent = going ? 'Our game is still on the board' : 'Me, at any level';
+  let mine0 = null;
+  try { mine0 = JSON.parse(localStorage.getItem('tabiya.level.v1') || 'null'); } catch { /* damaged: leave it out */ }
+  $('play-note').textContent = going ? 'Our game is still on the board' : mine0?.rating ? `You play like ${mine0.rating}` : 'Me, at any level';
   const mine = LEVELS.reduce((a, b) => (Math.abs(b - level) < Math.abs(a - level) ? b : a));
   $('steps').innerHTML = LEVELS.map((r, i) => `<a href="play.html?rating=${r}" aria-label="Play at ${ratingLabel(r)}, ${tierName(r)}"><span class="stand"></span>${Array.from({ length: i + 1 }, (_, k) => `<i class="${(i + k) % 2 ? 'l' : 'd'}">${k === 0 ? ratingLabel(r) : ''}</i>`).join('')}</a>`).join('');
   const steps = [...$('steps').children];

@@ -101,6 +101,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   .board-shell { order: 2; }
   #player-bottom { order: 3; }
   .side { order: 4; width: var(--board); gap: 8px; }
+  .side .actions { order: -1; } /* the next step sits right under the board */
   .meter-card { order: 5; }
 }
 

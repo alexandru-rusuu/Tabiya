@@ -39,6 +39,9 @@ The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phras
 - **Review games from anywhere:** paste a PGN from Chess.com, Lichess or your own scoresheet. Every move is graded and explained on your device, without limits, and your mistakes become puzzles. After any game, one button walks you through your mistakes one by one.
 - **The character:** ten expressions, eyes that follow you, a scarf that gains a stripe for each finished row, and a nap if you think for too long.
 - **Installable, works offline** after the first visit.
+- **What was that worth?** After each game, a rating estimate fitted on thousands of real Lichess games, with its margin of error, and what it would have been without your worst move. Over several games it shows which part of your play is behind the rest: see [docs/estimate.md](docs/estimate.md).
+- **Switch chairs:** on any mistake in a review, take the other side and punish it yourself, or try the position again.
+- **Read my mind:** Tabiya stops before a reply that matters and you play it.
 - **Your own arrows:** drag with the right mouse button to draw one, right-click a square to mark it. Shift, Ctrl and Alt change the colour; a left click or a move clears them.
 - **End-of-game summary:** your accuracy and Tabiya's, the number of moves in each category and "moments to review".
 - **Appearance:**

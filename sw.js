@@ -39,6 +39,7 @@ const SHELL = [
   'js/fx.js',
   'js/games.js',
   'js/demo.js',
+  'js/estimate.js',
   'js/speech.js',
   'js/spoken.js',
   'js/voice-index.js',

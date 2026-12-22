@@ -16,6 +16,7 @@ import * as speech from './speech.js';
 import * as fx from './fx.js';
 import { askThreat, askScore, askPlan } from './ask.js';
 import { readPGN, reviewGame } from './importer.js';
+import { rateGame, level, bandHTML } from './estimate.js';
 import { finish as finishLesson, load as loadCourse } from './course.js';
 import { faceSVG, dress, botParams, tierName, ratingLabel, voice, RATING_MIN, RATING_MAX } from './tabiya.js';
 import {
@@ -40,7 +41,7 @@ const PIECE_SETS = [
 const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
 
 const DEFAULTS = {
-  rating: 1200, color: 'w', depth: 14, pause: true, threats: true, sound: true,
+  rating: 1200, color: 'w', depth: 14, pause: true, threats: true, mind: false, sound: true,
   board: 'mat', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
 };
 const clampRating = (r) => Math.max(RATING_MIN, Math.min(RATING_MAX, Number(r) || DEFAULTS.rating));
@@ -87,6 +88,11 @@ const S = {
   mood: 'neutral',
   mode: 'game', // game | replay (a finished game from history) | train (puzzles from your mistakes)
   gameId: null,
+  from: 0, // a game started from the middle of another one: your first own ply
+  chair: null, // 'mine' (you took the other side) | 'again' (same side, another try)
+  mind: { asked: 0, hits: 0, last: 0 }, // Read my mind
+  helped: [], // plies played after a hint
+  record: null, // this game as it went into the history, once it is over
   retried: [], // mistakes you took back in this game: they still become puzzles
   replay: null,
 };
@@ -101,7 +107,7 @@ let V = voice(1200);
 const asked = (() => {
   const q = new URLSearchParams(location.search);
   const r = Number(q.get('rating'));
-  return { rating: r ? clampRating(r) : 0, lesson: /^[a-h][1-8]$/.test(q.get('lesson') || '') ? q.get('lesson') : null };
+  return { mind: q.has('mind'), rating: r ? clampRating(r) : 0, lesson: /^[a-h][1-8]$/.test(q.get('lesson') || '') ? q.get('lesson') : null };
 })();
 
 async function boot() {
@@ -130,7 +136,10 @@ async function boot() {
     restoreGame();
     if (canLeaveGame()) return openImport();
   }
-  if (asked.rating) {
+  if (asked.mind && !asked.rating) {
+    restoreGame();
+    openSetup();
+  } else if (asked.rating) {
     if (!asked.lesson) restoreGame(); // a game in progress stays there behind the dialog
     settings.rating = asked.rating;
     openSetup();
@@ -173,6 +182,7 @@ function renderCoachCard() {
 
 // ================================================================ board
 function canSelect(sq) {
+  if (S.phase === 'guess' && S.view === null) return S.chess.get(sq)?.color === other(S.userColor);
   if (S.phase !== 'user' || S.view !== null) return false;
   const p = S.chess.get(sq);
   return !!p && p.color === S.userColor;
@@ -185,6 +195,7 @@ function targets(sq) {
 async function onBoardMove(from, to, { dragged }) {
   const moves = S.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
   if (!moves.length) return;
+  if (S.phase === 'guess') return S.guess?.({ from, to });
   let promotion;
   if (moves.some((m) => m.promotion)) {
     const gen = S.gen;
@@ -392,7 +403,9 @@ function renderFeedActive() {
     const it = S.feed.find((x) => x.id === Number(m.dataset.id));
     m.classList.toggle('active', active !== null && it?.ply === active && !it.retracted);
   });
-  if (active !== null) document.querySelector('#feed .msg.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  // Only the commentary scrolls, never the page: on a phone the board must stay in sight.
+  const m = active !== null && document.querySelector('#feed .msg.active');
+  if (m) $('feed').scrollTo({ top: m.offsetTop - $('feed').offsetTop - 14, behavior: 'smooth' });
 }
 
 /** Redraw a single message instead of the whole feed. */
@@ -473,7 +486,7 @@ function updateTools() {
     $('btn-pgn').disabled = S.mode !== 'replay';
     return;
   }
-  const userMoves = S.history.some((e) => e.by === 'user');
+  const userMoves = S.history.some((e, i) => e.by === 'user' && i >= S.from);
   $('btn-hint').disabled = !(S.phase === 'user' && S.view === null);
   $('btn-undo').disabled = !(userMoves && ['user', 'decide', 'over'].includes(S.phase));
   $('btn-resign').disabled = !S.started || ['over', 'idle'].includes(S.phase);
@@ -493,7 +506,22 @@ const moveSound = (m, volume) => {
 };
 
 // ================================================================ game
-function startGame() {
+/**
+ * The same game again from one of its moves. chair 'mine': you sit down on the other side, right after the mistake,
+ * and have to punish it yourself. chair 'again': same side, just before it.
+ */
+function startFrom(ply, chair) {
+  if (parked?.started && parked.phase !== 'over') return toast('Finish our game first, then we can go back to this one.');
+  const n = chair === 'mine' ? ply + 1 : ply;
+  const color = chair === 'mine' ? other(S.userColor) : S.userColor;
+  const hist = S.history.slice(0, n).map((e) => ({
+    by: e.color === color ? 'user' : 'coach', color: e.color, san: e.san, uci: e.uci, from: e.from, to: e.to,
+    fenBefore: e.fenBefore, fenAfter: e.fenAfter, move: { ...e.move }, cls: null, evalAfter: e.evalAfter || null,
+  }));
+  startGame({ hist, color, chair, bad: S.history[ply] });
+}
+
+function startGame(back = null) {
   dropParkedGame();
   S.gen++;
   $('promo').classList.add('hidden');
@@ -503,15 +531,21 @@ function startGame() {
   botEngine.cancelAll();
   S.rating = settings.rating;
   V = voice(S.rating);
-  S.userColor = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
+  S.userColor = back ? back.color : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   S.chess = new Chess();
-  S.history = [];
+  S.history = back ? back.hist : [];
+  for (const e of S.history) S.chess.move(e.san);
+  S.from = S.history.length;
+  S.chair = back?.chair || null;
+  S.mind = { asked: 0, hits: 0, last: 0 };
+  S.helped = [];
+  S.record = null;
   S.retried = [];
   S.feed = [];
   S.cache.clear();
   S.view = null;
   S.arrows = [];
-  S.evalScore = { cp: 20 };
+  S.evalScore = S.history.at(-1)?.evalAfter || { cp: 20 };
   S.started = true;
   S.result = null;
   S.phase = 'idle';
@@ -519,11 +553,16 @@ function startGame() {
   board.setMarks([]);
   renderCoachCard();
   setMood('happy', 'Ready to play');
-  pushFeed({ kind: 'note', mood: 'happy', html: `<p>${V.say('intro')}</p><p class="muted">You play ${S.userColor === 'w' ? 'white' : 'black'} against Tabiya (${ratingLabel(S.rating)}, ${tierName(S.rating).toLowerCase()}).</p>` });
+  if (back) {
+    const sc = S.history.at(-1)?.evalAfter;
+    pushFeed({ kind: 'note', mood: 'smug', html: back.chair === 'mine'
+      ? `<p><b>You are in the other chair now.</b> <b>${esc(back.bad.san)}</b> was just played against you. Show what was wrong with it.</p>${sc ? `<p class="muted">Your side stands at ${formatScore(sc, S.userColor)}. I play the rest at ${ratingLabel(S.rating)}.</p>` : ''}`
+      : `<p><b>Another try.</b> Last time you played <b>${esc(back.bad.san)}</b> here. What else is there?</p>` });
+  } else pushFeed({ kind: 'note', mood: 'happy', html: `<p>${V.say('intro')}</p><p class="muted">You play ${S.userColor === 'w' ? 'white' : 'black'} against Tabiya (${ratingLabel(S.rating)}, ${tierName(S.rating).toLowerCase()}).</p>` });
   setActions([]);
   refreshBoard();
   saveGame();
-  if (S.userColor === 'b') botTurn();
+  if (S.chess.turn() !== S.userColor) botTurn();
   else userTurn();
 }
 
@@ -726,6 +765,10 @@ async function botTurn() {
   const wait = 350 + Math.random() * 650 - (performance.now() - t0);
   if (wait > 0) await sleep(wait);
   if (gen !== S.gen || !uci) return;
+  if (settings.mind && worthGuessing(res, uci)) {
+    await askMind(uci);
+    if (gen !== S.gen) return;
+  }
 
   const idx = S.history.length;
   const move = safeMove(S.chess, uciToObj(uci));
@@ -781,6 +824,47 @@ async function botTurn() {
   saveGame();
   userTurn();
 }
+
+// ---- Read my mind: before a reply that matters, you say what I am about to play
+/** Only replies you could have seen coming: my best move, clearly better than the next one, not a plain recapture. */
+function worthGuessing(res, uci) {
+  const [a, b] = res?.lines || [];
+  const n = S.history.length;
+  const prev = S.history[n - 1]?.move;
+  if (!a || a.move !== uci || n < 6 || (S.mind.last && n - S.mind.last < 5) || S.chess.moves().length < 5) return false;
+  if (prev?.captured && prev.to === uci.slice(2, 4)) return false;
+  const me = other(S.userColor);
+  if (b) return moverWin(me, a.score) - moverWin(me, b.score) >= 7;
+  return !!S.chess.get(uci.slice(2, 4)) || /[+#]/.test(uciToSan(S.chess.fen(), uci));
+}
+
+async function askMind(uci) {
+  S.mind.last = S.history.length;
+  S.phase = 'guess';
+  setMood('smug');
+  setStatus('What will I play?');
+  updateTools();
+  pushFeed({ kind: 'note', mood: 'smug', html: '<p><b>Read my mind.</b> I know my reply. Play it for me on the board, if you see it.</p>' });
+  board.announce('Read my mind. Play the move you expect from me.');
+  const g = await new Promise((done) => {
+    S.guess = done;
+    setActions([{ label: 'Just play it', on: () => done(null) }]);
+  });
+  S.guess = null;
+  if (S.phase !== 'guess') return;
+  S.phase = 'bot';
+  setActions([]);
+  board.clearSelection();
+  if (!g) return;
+  S.mind.asked++;
+  const hit = g.from + g.to === uci.slice(0, 4);
+  const near = !hit && (g.from === uci.slice(0, 2) || g.to === uci.slice(2, 4));
+  if (hit) { S.mind.hits++; tone('great'); fx.chipsAt(board, g.to, 16, { spread: 1.4 }); }
+  pushFeed({ kind: 'note', mood: hit ? 'shock' : near ? 'think' : 'happy', html: `<p><b>${hit ? 'Get out of my head.' : near ? 'Warm.' : 'No.'}</b> ${hit ? 'That was it.' : `You said ${esc(uciToSan(S.chess.fen(), withPromo(g)))}, I had <b>${esc(uciToSan(S.chess.fen(), uci))}</b> in mind.`}</p><p class="muted">${S.mind.hits} of ${S.mind.asked} so far.</p>` });
+  setMood(hit ? 'shock' : 'smug');
+  await sleep(500);
+}
+const withPromo = (g) => g.from + g.to + (S.chess.moves({ square: g.from, verbose: true }).some((m) => m.to === g.to && m.promotion) ? 'q' : '');
 
 function gameOverCheck() {
   if (S.mode !== 'game') return false;
@@ -852,6 +936,10 @@ function stats(by) {
   return { counts, acc };
 }
 
+const chairLine = (result) => (S.chair === 'mine'
+  ? { win: 'You punished your own mistake. You will not play that one again.', lose: 'So it was not that easy to punish. Worth knowing.', draw: 'Half a punishment. Something slipped on the way.' }
+  : { win: 'Second time lucky. Except it was not luck.', lose: 'Still a hard position. Have a look at what else was there.', draw: 'Better than last time.' })[result];
+
 function showSummary() {
   if (!S.result || S.mode !== 'game') return;
   const { result, reason } = S.result;
@@ -868,12 +956,13 @@ function showSummary() {
   const mood = result === 'win' ? 'proud' : result === 'lose' ? 'smug' : 'neutral';
   $('summary-box').innerHTML = `
     <div class="sum-head"><div class="setup-face">${faceSVG(mood)}</div><div><p class="sum-title">${title}</p><div class="sum-reason">${esc(reason)} · Tabiya ${ratingLabel(S.rating)}</div></div></div>
-    <div class="sum-quote">${V.end(result)}</div>
+    ${S.chair ? `<div class="sum-quote">${chairLine(result)}</div>` : `${ratingHTML(S.record)}`}
+    ${S.mind.asked ? `<p class="mind-line"><b>${S.mind.hits} of ${S.mind.asked}</b> times you read my mind.</p>` : ''}
     <div class="acc-row">
       <div class="acc me"><div class="v">${fmt(you.acc)}</div><div class="l">Your accuracy</div></div>
       <div class="acc"><div class="v">${fmt(coach.acc)}</div><div class="l">Tabiya's accuracy</div></div>
     </div>
-    <div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">You</span><span class="n">Tabiya</span></div>${rows}</div>
+    <details class="sum-more"><summary>Every kind of move, counted</summary><div class="cls-rows"><div class="cls-row headrow"><span></span><span></span><span class="n">You</span><span class="n">Tabiya</span></div>${rows}</div></details>
     ${moments.length ? `<div class="moments"><h3>Moments to review</h3>${moments.map(({ e, i }) => `<button class="moment" data-i="${i}"><span class="ci" style="background:${CLASS_INFO[e.cls].color};width:24px;height:24px;border-radius:2px;display:grid;place-items:center;color:#fff;font:800 10px Archivo">${CLASS_INFO[e.cls].icon}</span><b>${Math.floor(i / 2) + 1}${e.color === 'w' ? '.' : '…'} ${esc(e.san)}</b><span style="color:var(--ink2)">${CLASS_INFO[e.cls].label}</span></button>`).join('')}</div>` : ''}
     <div class="modal-actions">
       <button class="btn accent big wide" id="sum-review">${bad ? `Review the game: ${bad} ${bad === 1 ? 'mistake' : 'mistakes'}` : 'Review the game'}</button>
@@ -882,6 +971,7 @@ function showSummary() {
       <button class="btn" id="sum-new">New game</button>
     </div>`;
   $('summary').classList.remove('hidden');
+  countUp($('summary-box').querySelector('.est-n'));
   const close = () => $('summary').classList.add('hidden');
   $('summary-box').querySelectorAll('.moment').forEach((b) => (b.onclick = () => { close(); enterView(Number(b.dataset.i)); }));
   $('sum-pgn').onclick = copyPGN;
@@ -894,14 +984,14 @@ function showSummary() {
 function takeback() {
   if (S.phase === 'decide') return retry();
   if (!['user', 'over'].includes(S.phase)) return;
-  if (!S.history.some((e) => e.by === 'user')) return;
+  if (!S.history.some((e, i) => e.by === 'user' && i >= S.from)) return;
   S.gen++;
   analyzer.cancelAll();
   botEngine.cancelAll();
   S.cache.clear();
   $('summary').classList.add('hidden');
   $('promo').classList.add('hidden');
-  while (S.history.length) {
+  while (S.history.length > S.from) {
     const e = S.history.pop();
     keepMistake(e, S.history.length);
     S.chess.undo();
@@ -937,6 +1027,7 @@ async function hint() {
   setStatus('Your move');
   if (gen !== S.gen || S.chess.fen() !== fen || !pre?.lines.length) return;
   S.hint = Math.min(2, S.hint + 1);
+  if (!S.helped.includes(S.history.length)) S.helped.push(S.history.length);
   const line = pre.lines[0];
   if (S.hint === 1) board.setMarks([line.move.slice(0, 2)]);
   else {
@@ -984,6 +1075,13 @@ const badPlies = () => S.history.map((e, i) => (e.by === 'user' && BAD.has(e.cls
 function mistakeActions() {
   const bad = badPlies();
   if (!bad.length) return [];
+  const here = S.view;
+  const chairs = bad.includes(here) && !new Chess(S.history[here].fenAfter).isGameOver()
+    ? [{ label: 'Switch chairs', on: () => startFrom(here, 'mine') }, { label: 'Another try', on: () => startFrom(here, 'again') }] : [];
+  return [...nextMistake(bad), ...chairs];
+}
+
+function nextMistake(bad) {
   const k = bad.findIndex((i) => i > (S.view ?? S.history.length));
   return [k < 0 ? { label: 'Back to the first mistake', on: () => enterView(bad[0]) }
     : { label: `${k ? 'Next' : 'First'} mistake (${k + 1} of ${bad.length})`, cls: 'accent', on: () => enterView(bad[k]) }];
@@ -993,6 +1091,7 @@ function startReview() {
   const bad = badPlies();
   if (!bad.length) toast('No mistakes to show. Step through with the arrow keys.');
   enterView(bad.length ? bad[0] : 0);
+  scrollTo({ top: 0 });
 }
 
 function enterView(i) {
@@ -1064,6 +1163,7 @@ function saveGame() {
   if (!S.started || S.phase === 'over' || S.mode !== 'game') return;
   const data = {
     gameId: S.gameId, rating: S.rating, userColor: S.userColor, evalScore: S.evalScore, retried: S.retried,
+    from: S.from, chair: S.chair, mind: S.mind, helped: S.helped,
     history: S.history.filter((e) => !e.pending).map(({ threatPromise, ...e }) => e),
     feed: S.feed.filter((f) => !f.pending && !f.transient),
   };
@@ -1091,6 +1191,10 @@ function restoreGame() {
   S.userColor = data.userColor;
   S.history = data.history;
   S.retried = data.retried || [];
+  S.from = data.from || 0;
+  S.chair = data.chair || null;
+  S.mind = data.mind || { asked: 0, hits: 0, last: 0 };
+  S.helped = data.helped || [];
   S.feed = data.feed || [];
   feedId = S.feed.reduce((m, f) => Math.max(m, f.id || 0), 0);
   S.evalScore = data.evalScore || { cp: 20 };
@@ -1112,7 +1216,7 @@ function restoreGame() {
 
 // ================================================================ history and progress
 function recordGame() {
-  if (S.mode !== 'game' || !S.result || !S.history.some((e) => e.by === 'user')) return;
+  if (S.mode !== 'game' || !S.result || !S.history.some((e, i) => e.by === 'user' && i >= S.from)) return;
   if (asked.lesson && (S.history.length >= 20 || S.result.result !== 'lose')) {
     const course = finishLesson(asked.lesson);
     dress(course.done, course.crown);
@@ -1121,10 +1225,15 @@ function recordGame() {
   try {
     const you = stats('user');
     if (!S.gameId) S.gameId = newGameId();
-    saveRecord(buildRecord({
+    const rec = buildRecord({
       id: S.gameId, rating: S.rating, userColor: S.userColor, result: S.result.result, reason: S.result.reason,
       opening: openingOf(S.history.map((h) => h.san)), pgn: buildPGN(), history: S.history, acc: you.acc, counts: you.counts, retried: S.retried,
-    }));
+    });
+    if (S.from) Object.assign(rec, { from: S.from, chair: S.chair });
+    if (S.helped.length) rec.helped = S.helped;
+    saveRecord(rec);
+    S.record = rec;
+    keepLevel();
   } catch (e) {
     console.warn('Could not record the game', e);
   }
@@ -1140,11 +1249,60 @@ const fmtDate = (t) => {
 const fmtAcc = (a) => (typeof a === 'number' ? `${Math.round(a)}%` : '–');
 const ICON_TRAIN = '<svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>';
 
+/** The front page shows your level without having to work it out. */
+function keepLevel() {
+  const l = level(loadHistory());
+  try { if (l) localStorage.setItem('tabiya.level.v1', JSON.stringify({ rating: l.rating, games: l.games })); } catch { /* storage full */ }
+  return l;
+}
+
+const moveNo = (ply, san) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'} ${esc(san)}`;
+
+/** The estimate for one game, as it appears in the summary. */
+function ratingHTML(rec) {
+  const r = rec && rateGame(rec);
+  if (!r) return '<div class="est"><p class="est-t">Too short for a rating. I need at least eight real decisions of yours.</p></div>';
+  const l = level(loadHistory());
+  return `<div class="est">
+    <div class="est-top"><b class="est-n" data-n="${r.rating}">${r.rating}</b><span>is what this game looked like.<small>One game says little: probably ${r.lo} to ${r.hi}.</small></span></div>
+    ${bandHTML(r, faceSVG('happy', { small: true }))}
+    ${r.worst && r.worst.without - r.rating >= 20 ? `<p class="est-t">Without <b>${moveNo(r.worst.ply, r.worst.san)}</b> it would have been <b>${r.worst.without}</b>.</p>` : ''}
+    ${l && l.games > 1 ? `<p class="est-t">Your last ${l.games} games together: <b>${l.rating}</b>, ${l.lo} to ${l.hi}.</p>` : ''}
+    <p class="est-s">On the scale of Lichess rapid ratings, from your moves alone.</p>
+  </div>`;
+}
+
+/** Counts up from 400, once. */
+function countUp(el) {
+  const to = Number(el?.dataset.n);
+  if (!to || !settings.anim || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 900);
+    el.textContent = Math.round((400 + (to - 400) * (1 - (1 - k) ** 3)) / 10) * 10;
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const VERDICT = { better: 'better than your rating', even: 'about right for your rating', worse: 'weaker than your rating', few: 'not enough moves yet' };
+function levelHTML(l) {
+  if (!l) return '<div class="est"><p class="est-t">Play a full game and I will guess your rating here.</p></div>';
+  const x = (r) => Math.max(4, Math.min(96, 50 - Math.log2(Math.max(0.2, r)) * 34));
+  return `<div class="est level">
+    <div class="est-top"><b class="est-n" data-n="${l.rating}">${l.rating}</b><span>is about how you play.<small>Probably ${l.lo} to ${l.hi}, from ${l.games} ${l.games === 1 ? 'game' : 'games'}. The more you play, the narrower it gets.</small></span></div>
+    ${bandHTML(l, faceSVG('happy', { small: true }))}
+    <div class="focus"><b>${l.focus ? `Work on this first: ${l.focus.name.toLowerCase()}` : 'Nothing sticks out yet'}</b><span>${l.focus ? l.focus.tip : 'No part of your play is clearly behind the rest. A few more games and I may see something.'}</span>${l.focus ? `<a class="btn accent" href="learn.html#${l.focus.go}">Open the lesson</a>` : ''}</div>
+    <ul class="skills">${l.skills.map((s) => `<li class="${s.verdict}"><b>${s.name}</b><span class="sk" aria-hidden="true">${s.verdict === 'few' ? '' : `<i style="left:${x(s.ratio)}%"></i>`}</span><small>${VERDICT[s.verdict]}</small></li>`).join('')}</ul>
+    <p class="est-s">Compared with people of your rating on Lichess, by what each move cost.</p>
+  </div>`;
+}
+
 function gameRow(g) {
   const [letter, word] = RESULT_INFO[g.result] || RESULT_INFO.draw;
   return `<button class="game-row" data-id="${esc(g.id)}" title="Review this game">
         <span class="res ${g.result}" aria-label="${word}">${letter}</span>
-        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${esc(g.reason || '')}</small></span>
+        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${g.chair ? (g.chair === 'mine' ? 'switched chairs' : 'another try') : esc(g.reason || '')}</small></span>
         <span class="gacc">${fmtAcc(g.acc)}<small>accuracy</small></span>
       </button>`;
 }
@@ -1163,7 +1321,8 @@ function openProgress() {
     $('prog-play').onclick = () => { $('progress').classList.add('hidden'); openSetup(); };
     return;
   }
-  const a = aggregate(games);
+  const own = games.filter((g) => !g.from); // games restarted from the middle don't count as results
+  const a = aggregate(own.length ? own : games);
   const puzzles = puzzleList(games, loadPuzzleState());
   const due = dueCount(puzzles);
   const solved = puzzles.filter((p) => p.st.solved > 0).length;
@@ -1174,6 +1333,7 @@ function openProgress() {
   box.innerHTML = `
     <h2>Your progress</h2>
     <p class="sub">${a.games} finished ${a.games === 1 ? 'game' : 'games'}, stored on this device.</p>
+    ${levelHTML(keepLevel())}
     <div class="stat-row">
       <div class="acc"><div class="v">${a.games}</div><div class="l">Games played</div></div>
       <div class="acc"><div class="v wdl"><span class="w">${a.w}</span><i>/</i><span>${a.d}</span><i>/</i><span class="ls">${a.l}</span></div><div class="l">Won / drawn / lost</div></div>
@@ -1196,6 +1356,7 @@ function openProgress() {
     <div class="game-list">${recent.map(gameRow).join('')}</div>
     <div class="modal-actions"><button class="btn" id="prog-import">Review a game from elsewhere</button><button class="btn accent big" id="prog-close">Done</button></div>`;
   $('progress').classList.remove('hidden');
+  countUp(box.querySelector('.est-n'));
   $('prog-close').onclick = closeProgress;
   $('prog-import').onclick = () => { $('progress').classList.add('hidden'); openImport(); };
   $('prog-train').onclick = startTraining;
@@ -1274,6 +1435,7 @@ function openImport() {
       });
       if (!out || job.stop) return;
       saveRecord(out.rec);
+      keepLevel();
       importing = null;
       $('import').classList.add('hidden');
       openReplay(out.rec, out.notes);
@@ -1329,7 +1491,7 @@ function parkGame() {
   parked = {
     chess: S.chess, userColor: S.userColor, rating: S.rating, history: S.history, feed: S.feed, evalScore: S.evalScore,
     started: S.started, result: S.result, phase: S.phase, arrows: S.arrows, cache: S.cache, mood: S.mood,
-    liveActions: S.liveActions, gameId: S.gameId, retried: S.retried, V, orientation: board.orientation,
+    liveActions: S.liveActions, gameId: S.gameId, retried: S.retried, from: S.from, chair: S.chair, mind: S.mind, helped: S.helped, V, orientation: board.orientation,
   };
   S.cache = new Map();
 }
@@ -1366,6 +1528,7 @@ function unparkGame() {
   Object.assign(S, {
     chess: g.chess, userColor: g.userColor, rating: g.rating, history: g.history, feed: g.feed, evalScore: g.evalScore,
     started: g.started, result: g.result, phase: g.phase, arrows: g.arrows, cache: g.cache, gameId: g.gameId, retried: g.retried,
+    from: g.from, chair: g.chair, mind: g.mind, helped: g.helped,
   });
   V = g.V;
   board.setOrientation(g.orientation);
@@ -1375,6 +1538,7 @@ function unparkGame() {
   setActions(g.liveActions);
   refreshBoard(true);
   if (g.phase === 'user') userTurn();
+  else if (g.phase === 'guess') botTurn();
   else if (g.phase === 'decide') pauseOnMistake(S.history[S.history.length - 1]);
   else {
     setStatus(g.phase === 'over' ? 'Game over' : 'Ready to play');
@@ -1420,6 +1584,7 @@ function openReplay(rec, notes = null) {
     kind: 'note', mood: 'happy',
     html: `<p><b>Replay: ${word.toLowerCase()}</b>, ${esc(rec.reason || '')}. ${fmtDate(rec.date)}, you played ${rec.userColor === 'w' ? 'white' : 'black'} against ${rival(rec)}${rec.opening ? ` in the <i>${esc(rec.opening)}</i>` : ''}.</p><p class="muted">Step through it with ← and → or the move list. ${notes ? 'I went through every move of yours. I talk as your opponent here, so "I" means them. The mistakes are now in your practice.' : rec.mistakes?.length ? 'Click a moment below to jump to it.' : 'No big mistakes in this one.'}</p>`,
   });
+  if (!rec.from) pushFeed({ kind: 'note', mood: 'think', html: ratingHTML(rec) });
   for (const [ply, note] of notes || []) {
     const e = hist[ply];
     pushFeed({ kind: 'user', ply, san: `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'} ${e.san}`, cls: e.cls, mood: note.mood, html: note.html, ev: formatScore(e.evalAfter, rec.userColor) });
@@ -1663,6 +1828,7 @@ function openSetup() {
   segment('depth-seg', 'depth', Number, null, draft);
   $('opt-pause').checked = settings.pause;
   $('opt-threats').checked = settings.threats;
+  $('opt-mind').checked = settings.mind || asked.mind;
   $('setup-cancel').classList.toggle('hidden', !S.started);
   $('setup-progress').classList.toggle('hidden', S.started || !loadHistory().length);
   $('setup').classList.remove('hidden');
@@ -1731,6 +1897,7 @@ function setupUI() {
     Object.assign(settings, draft);
     settings.pause = $('opt-pause').checked;
     settings.threats = $('opt-threats').checked;
+    settings.mind = $('opt-mind').checked;
     saveSettings();
     $('setup').classList.add('hidden');
     startGame();
