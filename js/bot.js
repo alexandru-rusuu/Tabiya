@@ -1,6 +1,6 @@
 // How the bot picks its move for a given rating.
 import { Chess } from '../vendor/chess.js';
-import { moveToUci } from './analysis.js';
+import { moveToUci, moverWin } from './analysis.js';
 
 function scoreForMover(score, stm) {
   let v;
@@ -43,4 +43,24 @@ export function chooseBotMove(result, fen, params) {
   const best = Math.max(...scored.map((x) => x.s));
   const temp = Math.max(1, params.temp);
   return weightedPick(scored.map((x) => ({ v: x.move, w: Math.exp((x.s - best) / temp) })));
+}
+
+const MOST_GUESSES = 5;
+/**
+ * Read my mind: is this reply one you could see coming? Either it stands out from the other moves, or it is a sound
+ * capture or check that is not a plain recapture. The longer I have not asked, the less it has to stand out.
+ */
+export function guessable({ chess, lines, uci, ply, last = 0, asked = 0, prev = null }) {
+  const since = ply - (last || 2);
+  if (asked >= MOST_GUESSES || ply < 6 || since < 6 || chess.moves().length < 5) return false;
+  const to = uci.slice(2, 4);
+  if (prev?.captured && prev.to === to) return false;
+  const me = chess.turn();
+  const win = (l) => moverWin(me, l.score);
+  const best = lines[0];
+  const mine = lines.find((l) => l.move === uci);
+  if (!best || !mine || win(best) - win(mine) > 4) return false; // a slip of mine is nobody's to guess
+  const m = chess.moves({ verbose: true }).find((x) => moveToUci(x) === uci);
+  if (m.captured || /[+#]/.test(m.san)) return true;
+  return mine === best && !!lines[1] && win(best) - win(lines[1]) >= Math.max(1.5, 8 - since / 2);
 }

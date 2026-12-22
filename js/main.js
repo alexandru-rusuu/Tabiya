@@ -9,7 +9,7 @@ import {
 import { flipTurn, findKing, uciToSan } from './chesslib.js';
 import { explainUserMove, explainCoachMove, threatInfo, negativeText, hintText, describe, motifsText, formatLine } from './explain.js';
 import { bookLookup } from './openings.js';
-import { chooseBotMove } from './bot.js';
+import { chooseBotMove, guessable } from './bot.js';
 import { Sounds } from './sound.js';
 import './life.js';
 import * as speech from './speech.js';
@@ -826,20 +826,11 @@ async function botTurn() {
 }
 
 // ---- Read my mind: before a reply that matters, you say what I am about to play
-/** Only replies you could have seen coming: my best move, clearly better than the next one, not a plain recapture. */
-function worthGuessing(res, uci) {
-  const [a, b] = res?.lines || [];
-  const n = S.history.length;
-  const prev = S.history[n - 1]?.move;
-  if (!a || a.move !== uci || n < 6 || (S.mind.last && n - S.mind.last < 5) || S.chess.moves().length < 5) return false;
-  if (prev?.captured && prev.to === uci.slice(2, 4)) return false;
-  const me = other(S.userColor);
-  if (b) return moverWin(me, a.score) - moverWin(me, b.score) >= 7;
-  return !!S.chess.get(uci.slice(2, 4)) || /[+#]/.test(uciToSan(S.chess.fen(), uci));
-}
+const worthGuessing = (res, uci) => guessable({ chess: S.chess, lines: res?.lines || [], uci, ply: S.history.length, last: S.mind.last, asked: S.mind.times || 0, prev: S.history.at(-1)?.move });
 
 async function askMind(uci) {
   S.mind.last = S.history.length;
+  S.mind.times = (S.mind.times || 0) + 1;
   S.phase = 'guess';
   setMood('smug');
   setStatus('What will I play?');
