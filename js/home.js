@@ -2,12 +2,11 @@
 import { faceSVG, dress } from './tabiya.js';
 import './life.js';
 import { LESSONS, RANKS } from './lessons.js';
-import { load, update, nextLesson, today, backup, restore } from './course.js';
+import { load, update, nextLesson, today, backup, restore, pieceOf } from './course.js';
+import { streak, week } from './games.js';
+import { cheer } from './fx.js';
 
 const $ = (id) => document.getElementById(id);
-// One piece per lesson, a1 to h1, then a2 to h2 and so on. Lower case is black.
-const PIECES = 'PRBQKNPk' + 'QkRPqQrK' + 'nRPqQRbP' + 'RQRrNBQQ' + 'NPBRBNBr' + 'PNKQBPpB' + 'PKKkRrRP' + 'NRBPRQRQ';
-const img = (l) => { const p = PIECES[l.i]; return `assets/pieces/cburnett/${p === p.toUpperCase() ? 'w' : 'b'}${p.toUpperCase()}.svg`; };
 
 let state = load();
 
@@ -23,7 +22,8 @@ function drawBoard() {
       a.href = `learn.html#${l.sq}`;
       a.className = `t ${(r + f) % 2 ? 'l' : 'd'}${state.done[l.sq] ? ' done' : ''}${l === here ? ' here' : ''}`;
       a.setAttribute('aria-label', `${l.sq}: ${l.title}${state.done[l.sq] ? ', finished' : ''}`);
-      a.innerHTML = l === here ? `<span class="me">${faceSVG('happy', { small: true })}</span>` : `<img src="${img(l)}" alt="" draggable="false">`;
+      a.innerHTML = l === here ? `<span class="me">${faceSVG('happy', { small: true })}</span>` : `<img src="${pieceOf(l)}" alt="" draggable="false">`;
+      a.style.setProperty('--i', 7 - r + f);
       if (f === 0) a.insertAdjacentHTML('beforeend', `<i class="rk" aria-hidden="true">${r + 1}</i>`);
       if (r === 0) a.insertAdjacentHTML('beforeend', `<i class="fl" aria-hidden="true">${'abcdefgh'[f]}</i>`);
       const on = () => choose(l);
@@ -51,6 +51,43 @@ function choose(l) {
   const n = Object.keys(state.done).length;
   const verb = state.done[l.sq] ? 'Do it again' : n === 0 && l.i === 0 ? 'Start here' : 'Open';
   $('now').innerHTML = `<span class="sq">${l.sq}</span><div><b>${l.title}</b><span>${RANKS[l.rank][0]}${n ? ` · ${n} of 64 squares are yours` : ''}</span><a class="btn accent big" href="learn.html#${l.sq}">${verb}</a></div>`;
+}
+
+/** Today's three, the last seven days, and the scramble record. */
+function drawToday() {
+  const n = streak(state.days);
+  const did = state.days[today()];
+  $('week').innerHTML = week(state.days).map((d, i) => `<li class="${i % 2 ? 'l' : 'd'}${d.today ? ' is-today' : ''}"><span>${d.done ? '<img src="assets/pieces/cburnett/wP.svg" alt="done">' : ''}</span><small>${d.today ? 'Today' : d.name}</small></li>`).join('');
+  $('today-title').textContent = n > 1 ? `${n} days in a row` : did ? 'Done for today' : 'Three puzzles a day';
+  $('today-note').textContent = did ? 'New ones tomorrow. Miss a day now and then, I won\'t tell anybody.' : n > 1 ? 'Today\'s three are waiting. One day off a week doesn\'t break the row.' : 'The same three for everyone. It takes about two minutes.';
+  $('today-go').textContent = did ? 'See them again' : 'Play today\'s three';
+  $('scramble-note').textContent = state.best ? `Your best is ${state.best}. Three minutes, one more try?` : 'Three minutes. As many positions as you can. Good moves in a row win you time.';
+}
+
+/** Back from a lesson: its piece drops onto the board and Tabiya hops to the next square. */
+function welcomeBack() {
+  let sq = null;
+  try { sq = sessionStorage.getItem('tabiya.won'); sessionStorage.removeItem('tabiya.won'); } catch { /* blocked storage: no show */ }
+  const l = LESSONS.find((x) => x.sq === sq);
+  const box = $('course');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!l) return box.classList.add('deal');
+  const a = tiles.get(l);
+  const row = LESSONS.slice(l.rank * 8, l.rank * 8 + 8);
+  a.querySelector('img')?.animate([{ transform: 'translateY(-150%) rotate(-12deg)', easing: 'cubic-bezier(.5, 0, .9, .5)' }, { transform: 'none', offset: .6 }, { transform: 'translateY(-10%)', offset: .8 }, { transform: 'none' }], { duration: 620 });
+  const me = box.querySelector('.me');
+  if (me) {
+    const p = a.getBoundingClientRect();
+    const q = me.parentElement.getBoundingClientRect();
+    const dx = p.x - q.x;
+    const dy = p.y - q.y;
+    me.parentElement.style.zIndex = 3;
+    me.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: `translate(${dx / 2}px, ${dy / 2 - p.width * 0.8}px) rotate(8deg)`, offset: .5 }, { transform: 'none', offset: .85 }, { transform: 'scale(1.08, .9)', offset: .92 }, { transform: 'none' }], { duration: 760, delay: 420, fill: 'backwards', easing: 'ease-in-out' }).onfinish = () => { me.parentElement.style.zIndex = ''; };
+  }
+  if (row.every((x) => state.done[x.sq])) {
+    row.forEach((x, i) => tiles.get(x).querySelector('img, .me')?.animate([{ transform: 'none' }, { transform: 'translateY(-28%)' }, { transform: 'none' }], { duration: 420, delay: 700 + i * 70, easing: 'ease-in-out' }));
+    setTimeout(() => cheer(box), 800);
+  }
 }
 
 function drawRows() {
@@ -81,10 +118,11 @@ function draw() {
   const l = nextLesson(state);
   if (l) choose(l);
   else promotion();
-  if (state.days[today()]) $('daily-note').textContent = state.days[today()] === 2 ? 'Done, all three on the first try. New ones tomorrow.' : 'Done for today. New ones tomorrow.';
+  drawToday();
 }
 draw();
-addEventListener('pageshow', (e) => { if (e.persisted) draw(); });
+welcomeBack();
+addEventListener('pageshow', (e) => { if (e.persisted) { draw(); welcomeBack(); } });
 
 $('save').onclick = () => {
   const a = document.createElement('a');

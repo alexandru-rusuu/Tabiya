@@ -2,7 +2,7 @@
 import { LESSONS } from './lessons.js';
 
 const KEY = 'tabiya.course.v1';
-const blank = () => ({ done: {}, solved: 0, tried: 0, missed: [], days: {}, crown: null });
+const blank = () => ({ done: {}, solved: 0, tried: 0, missed: [], days: {}, daily: null, best: 0, runs: 0, crown: null });
 
 export function load() {
   try {
@@ -26,6 +26,10 @@ export function update(fn) {
   return save(s);
 }
 export const finish = (sq) => update((s) => { s.done[sq] ||= Date.now(); });
+// One piece per lesson, a1 to h1, then a2 to h2 and so on. Lower case is black.
+const PIECES = 'PRBQKNPk' + 'QkRPqQrK' + 'nRPqQRbP' + 'RQRrNBQQ' + 'NPBRBNBr' + 'PNKQBPpB' + 'PKKkRrRP' + 'NRBPRQRQ';
+export const pieceOf = (l) => { const p = PIECES[l.i]; return `assets/pieces/cburnett/${p === p.toUpperCase() ? 'w' : 'b'}${p.toUpperCase()}.svg`; };
+
 /** The first square not finished yet, or null when the board is full. */
 export const nextLesson = (s = load()) => LESSONS.find((l) => !s.done[l.sq]) || null;
 

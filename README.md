@@ -9,6 +9,8 @@ You play chess against **Tabiya**, a pawn with personality who plays at the rati
 - **The front page is a chess board, and the board is the course:** 64 squares, 64 short lessons, from how a rook walks (b1) to how a rook ending is won (e7). A finished square gets its piece.
 - **You learn on the board:** tap squares, take pieces, find moves, play openings move by move, and finish endings against Stockfish.
 - **Practice:** original puzzles by theme, three daily ones, and the ones you missed until you get them.
+- **Time scramble:** three minutes, as many positions as you can; good moves in a row win time, a wrong one costs ten seconds. A challenge link gives a friend the same positions, without a server: the seed is in the link.
+- **Today's three** can be shared without spoiling them, and days in a row forgive one missed day a week.
 - **Free, no account, no server.** Everything runs in the browser. Progress stays on the device and can be saved to a file and opened elsewhere.
 
 Every exercise is checked by Stockfish (`npm run check`). The puzzles come from games between Tabiya's own bots: `scripts/mine-puzzles.mjs` finds positions with one winning move and `scripts/build-puzzles.mjs` sorts them into `js/puzzles.js`.

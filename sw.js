@@ -36,6 +36,8 @@ const SHELL = [
   'js/sound.js',
   'js/tabiya.js',
   'js/life.js',
+  'js/fx.js',
+  'js/games.js',
   'js/speech.js',
   'js/spoken.js',
   'js/voice-index.js',

@@ -13,6 +13,7 @@ import { chooseBotMove } from './bot.js';
 import { Sounds } from './sound.js';
 import './life.js';
 import * as speech from './speech.js';
+import * as fx from './fx.js';
 import { askThreat, askScore, askPlan } from './ask.js';
 import { readPGN, reviewGame } from './importer.js';
 import { finish as finishLesson, load as loadCourse } from './course.js';
@@ -628,7 +629,7 @@ async function userMove(mv, animate) {
   updateFeed(item);
   setMood(entry.mood);
   speech.say(entry.explanation, { fresh: true });
-  if (['brilliant', 'great'].includes(entry.cls)) tone('great');
+  if (['brilliant', 'great'].includes(entry.cls)) { tone('great'); fx.chipsAt(board, move.to, entry.cls === 'brilliant' ? 26 : 14, { spread: 1.5 }); }
   else if (['blunder', 'mistake', 'miss'].includes(entry.cls)) tone('bad');
   if (S.view !== null) S.view = null;
   refreshBoard();
@@ -833,7 +834,11 @@ function endGame(result, reason) {
   refreshBoard();
   tone(result);
   localStorage.removeItem('tabiya.game.v3');
-  setTimeout(showSummary, 900);
+  const mated = reason === 'Checkmate';
+  if (mated) fx.topple(board, S.chess.board().flat().find((p) => p && p.type === 'k' && p.color === S.chess.turn()).square);
+  if (result === 'win') setTimeout(() => fx.cheer($('board')), mated ? 500 : 0);
+  const gen = S.gen;
+  setTimeout(() => { if (gen === S.gen) showSummary(); }, mated ? 1900 : 900);
 }
 
 function stats(by) {

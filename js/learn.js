@@ -10,7 +10,9 @@ import { describe } from './explain.js';
 import { uciToObj, moveToUci } from './chesslib.js';
 import { LESSONS, RANKS, lessonAt } from './lessons.js';
 import { PUZZLES, THEMES } from './puzzles.js';
-import { load, update, finish, today, seeded, shuffle } from './course.js';
+import { load, update, finish, today, seeded, shuffle, pieceOf } from './course.js';
+import { RUN_MS, SLIP_MS, runPuzzles, newSeed, bonus, readChallenge, scrambleText, streak, clock, dailyText, share } from './games.js';
+import * as fx from './fx.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -48,6 +50,7 @@ const board = new Board($('board'), {
     return true;
   },
 });
+fx.setFx(prefs.anim !== false);
 board.animate = prefs.anim !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const animOf = (m) => {
@@ -60,6 +63,7 @@ const animOf = (m) => {
 const kingSq = () => C.board().flat().find((p) => p && p.type === 'k' && p.color === C.turn())?.square;
 function show(m = null, anim = m ? animOf(m) : false) {
   board.setPosition(C.fen(), { lastMove: m, checkSq: C.inCheck() ? kingSq() : null, anim });
+  if (m && C.isCheckmate()) { const g = gen; setTimeout(() => { if (g === gen) fx.topple(board, kingSq()); }, 260); }
 }
 
 let introRead = null; // the lesson whose introduction was already read aloud
@@ -146,6 +150,8 @@ const next = () => { R.at++; step(); };
 
 function pass(why) {
   st.on = false;
+  const at = C.history({ verbose: true }).at(-1)?.to || board.lastMove?.to;
+  if (at) fx.chipsAt(board, at, 9);
   sfx.play('great');
   const word = pick(['Yes.', 'Exactly.', 'That\'s it.', 'Good.', 'Right.']);
   say(`<b>${word}</b> ${rich(why || '')}`, 'happy', 'good');
@@ -157,6 +163,7 @@ function nope(text) {
   st.tries++;
   R.clean = false;
   sfx.play('bad');
+  fx.shake(board.el);
   say(`<b>Not that.</b> ${rich(text || 'Look again.')}`, 'worried', 'bad');
 }
 function pos(fen, side, last = null) {
@@ -337,6 +344,7 @@ async function userMove(from, to, { dragged }) {
     return lineNext();
   }
   if (s.t === 'play') return playOn(m, g);
+  if (R.run) return runMove(m, g);
 
   // move and puzzle steps
   const line = s.t === 'puzzle' ? s.p.line : s.line;
@@ -371,6 +379,7 @@ function solved(s) {
     if (clean) c.solved++;
     if (clean) c.missed = c.missed.filter((x) => x !== pid(p));
   });
+  R.marks?.push(clean);
   if (R.streak !== undefined) R.streak = clean ? R.streak + 1 : 0;
   const idea = p.mate ? '' : describe(p.fen, uciToObj(p.line[0]), 'you', {}, p.line.slice(1)).text;
   pass(p.mate ? 'Checkmate.' : idea ? `${idea[0].toUpperCase()}${idea.slice(1)}.` : '');
@@ -441,14 +450,170 @@ function done() {
   if (R.lesson) {
     const l = R.lesson;
     if (l.steps.at(-1).t !== 'game') finish(l.sq);
+    try { sessionStorage.setItem('tabiya.won', l.sq); } catch { /* blocked storage: no show at home */ }
+    fx.award($('stage'), pieceOf(l), l.sq);
     const n = LESSONS[l.i + 1];
     say(`<b class="own">${l.sq} is yours.</b> <span class="keep">${rich(l.keep)}</span>`, 'wow', 'good');
     buttons([...(n ? [[`Next: ${n.title}`, `#${n.sq}`, true]] : []), ['Back to the board', './']]);
     return;
   }
-  if (R.daily) update((c) => { c.days[today()] = R.clean ? 2 : 1; });
-  say(R.daily ? `<b>Done for today.</b> ${R.clean ? 'All three, first try.' : 'The ones you missed are waiting in Practice.'} New ones tomorrow.` : '<b>That\'s all of them.</b>', 'happy', 'good');
+  if (R.daily) return dailyDone();
+  say('<b>That\'s all of them.</b>', 'happy', 'good');
   buttons([['Back to the board', './', true], ['More practice', '#practice']]);
+}
+function dailyDone() {
+  // The first go of the day is the one that counts; playing them again changes nothing.
+  const c = update((x) => {
+    if (x.days[R.day]) return;
+    x.days[R.day] = R.clean ? 2 : 1;
+    x.daily = { day: R.day, marks: R.marks, secs: Math.round((Date.now() - R.t0) / 1000) };
+  });
+  const n = streak(c.days);
+  fx.cheer($('stage'));
+  say(`<b>Done for today.</b> ${R.clean ? 'All three, first try.' : 'The ones you missed are waiting in Practice.'} New ones tomorrow.`, R.clean ? 'proud' : 'happy', 'good');
+  if (n > 1) $('say').insertAdjacentHTML('beforeend', `<p><b>${n} days in a row.</b></p>`);
+  buttons([...(c.daily?.day === R.day ? [['Share the result', () => send(dailyText(c.daily, n)), true]] : []), ['Time scramble', '#scramble'], ['Back to the board', './']]);
+}
+
+let toastT;
+async function send(text) {
+  if (await share(text) !== 'copied') return;
+  $('toast').textContent = 'Copied. Paste it to a friend.';
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => $('toast').classList.add('hidden'), 2400);
+}
+
+// ---------------------------------------------------------------- the time scramble
+let timer = null;
+function stopRun() {
+  clearInterval(timer);
+  timer = null;
+  document.body.classList.remove('running');
+  $('run').classList.add('hidden');
+}
+function openScramble(ch) {
+  stopRun();
+  gen++;
+  const best = load().best;
+  const seed = ch?.seed || newSeed();
+  R = { title: 'Time scramble', kicker: 'Three minutes', steps: [], at: 0, clean: true, run: { seed, beat: ch?.beat ?? null, list: runPuzzles(seed), i: 0, score: 0, combo: 0, top: 0, missed: 0 } };
+  st = { on: false, s: {} };
+  $('intro').textContent = '';
+  $('ticks').innerHTML = '';
+  $('opts').innerHTML = '';
+  head();
+  board.setArrows([]);
+  board.setMarks([]);
+  board.setOrientation('w');
+  C = new Chess();
+  show();
+  say(`${R.run.beat === null ? '' : `<b>${R.run.beat} to beat.</b> `}<span>Solve as many positions as you can in three minutes. Good moves in a row win you time. A wrong one costs ten seconds.</span>${best ? `<p>Your best is ${best}.</p>` : ''}`, R.run.beat === null ? 'wink' : 'smug');
+  buttons([['Start the clock', startRun, true]]);
+  $('acts').firstChild.focus({ preventScroll: true });
+}
+function startRun() {
+  const r = R.run;
+  speech.hush();
+  sfx.play('start');
+  r.ends = performance.now() + RUN_MS;
+  document.body.classList.add('running');
+  $('run').classList.remove('hidden');
+  buttons([]);
+  timer = setInterval(drawClock, 100);
+  runNext();
+  drawClock();
+  drawCombo();
+}
+function drawClock() {
+  const left = R.run.ends - performance.now();
+  $('run-clock').textContent = clock(left);
+  $('run').classList.toggle('hot', left < 10000);
+  if (left <= 0) runOver();
+}
+function drawCombo() {
+  const r = R.run;
+  const full = r.combo && r.combo % 5 === 0 ? 5 : r.combo % 5;
+  [...$('run-combo').children].forEach((x, i) => x.classList.toggle('on', i < full));
+  $('run-score').textContent = r.score;
+}
+function runNext() {
+  gen++;
+  const p = R.run.list[R.run.i++];
+  if (!p) return runOver();
+  st = { s: { t: 'puzzle', p }, on: false, tries: 0, hints: 0, n: 0 };
+  pos(p.fen, null, p.prev ? { from: p.prev.slice(0, 2), to: p.prev.slice(2, 4) } : null);
+  st.on = true;
+  $('say').innerHTML = `<b>${st.side === 'w' ? 'White' : 'Black'} to move.</b>`;
+  $('say').className = 'say';
+}
+async function runMove(m, g) {
+  const r = R.run;
+  const { p } = st.s;
+  st.on = false;
+  if (moveToUci(m) !== p.line[st.n] && !C.isCheckmate()) {
+    r.combo = 0;
+    r.missed++;
+    r.ends -= SLIP_MS;
+    miss(p);
+    sfx.play('bad', { volume: 0.7 });
+    fx.shake(board.el);
+    fx.float($('run'), '−10 s', true);
+    $('face').innerHTML = faceSVG('shock');
+    drawCombo();
+    drawClock();
+    if (!timer) return;
+    // Show what it should have been, briefly.
+    C.undo();
+    const u = p.line[st.n];
+    show();
+    board.setArrows([{ from: u.slice(0, 2), to: u.slice(2, 4), color: 'best' }]);
+    await sleep(650);
+    if (g !== gen) return;
+    board.setArrows([]);
+    return runNext();
+  }
+  st.n++;
+  r.combo++;
+  r.top = Math.max(r.top, r.combo);
+  // Each good move in a row sounds a step higher.
+  sfx.play('good', { volume: 0.6, rate: 2 ** ([0, 2, 4, 7, 9, 12, 14, 16][Math.min(7, Math.floor(r.combo / 2))] / 12) });
+  fx.chipsAt(board, m.to, 4 + Math.min(10, r.combo));
+  const won = bonus(r.combo);
+  if (won) { r.ends += won * 1000; fx.float($('run'), `+${won} s`); }
+  const over = st.n >= p.line.length || C.isCheckmate();
+  if (over) r.score++;
+  if (over || won) $('face').innerHTML = faceSVG(r.combo >= 15 ? 'wow' : r.combo >= 5 ? 'proud' : 'happy');
+  drawCombo();
+  await sleep(over ? 260 : 200);
+  if (g !== gen) return;
+  if (over) return runNext();
+  const x = C.move(uciToObj(p.line[st.n++]));
+  show(x);
+  sfx.move(x);
+  st.on = true;
+}
+function runOver() {
+  const r = R.run;
+  stopRun();
+  gen++;
+  st.on = false;
+  $('promo').classList.add('hidden');
+  board.clearSelection();
+  const old = load().best;
+  const record = r.score > old;
+  update((c) => { c.runs++; c.best = Math.max(c.best, r.score); });
+  const beat = r.beat === null ? null : Math.sign(r.score - r.beat);
+  const good = beat === null ? record : beat > 0;
+  sfx.play(good ? 'win' : 'great');
+  if (good) fx.cheer($('stage'));
+  const line = beat === 1 ? 'You beat them. Send it back.' : beat === 0 ? 'A draw. That settles nothing.' : beat === -1 ? 'They keep the lead. Same positions, one more go?' : record ? 'A new best.' : 'Flag down. One more?';
+  say(`<b class="own">${r.score} solved</b> <p>${line}</p>`, good ? 'proud' : 'wink', good ? 'good' : '');
+  $('say').insertAdjacentHTML('beforeend', `<p>${r.beat === null ? `Best: ${Math.max(old, r.score)}` : `${r.score} against ${r.beat}`} · longest row of good moves: ${r.top}</p>`);
+  const challenge = ['Challenge a friend', () => send(scrambleText(r.seed, r.score))];
+  // After a loss the same positions again are the fair rematch; otherwise fresh ones.
+  const again = ['One more', () => openScramble(beat !== null && beat < 1 ? { seed: r.seed, beat: r.beat } : null), true];
+  buttons([again, ...(r.score ? [challenge] : []), ...(r.missed ? [['See the ones I missed', '#practice/again']] : []), ['Back to the board', './']]);
 }
 
 // ---------------------------------------------------------------- practice
@@ -462,6 +627,7 @@ function practiceMenu() {
   const again = c.missed.length;
   $('pick').innerHTML = `<h1>Practice</h1>
     <p class="lead">${PUZZLES.length} positions from games between my own practice bots. Every one has a single winning move, checked by Stockfish.</p>
+    <a class="rush" href="#scramble"><span class="big-clock" aria-hidden="true">3:00</span><span><b>Time scramble</b><span>${c.best ? `Your best is ${c.best}.` : 'As many as you can in three minutes.'}</span></span></a>
     <ul class="themes">
       ${again ? `<li><a href="#practice/again"><b>The ones you missed</b><span>${again}</span></a></li>` : ''}
       <li><a href="#practice/all"><b>A bit of everything</b><span>${PUZZLES.length}</span></a></li>
@@ -491,11 +657,13 @@ function daily() {
   const day = today();
   const rnd = seeded(day);
   const steps = [[1, 2], [3, 4], [5, 9]].map(([a, b]) => pick2(PUZZLES.filter((p) => p.level >= a && p.level <= b), rnd)).filter(Boolean).map((p) => asStep(p));
-  openSet('Today\'s three', new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), steps, { daily: true });
+  R = null;
+  openSet('Today\'s three', new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), steps, { daily: true, day, marks: [], t0: Date.now() });
 }
 const pick2 = (a, rnd) => a[Math.floor(rnd() * a.length)];
 
 function route() {
+  stopRun();
   $('promo').classList.add('hidden');
   board.el.classList.remove('quiz');
   const h = decodeURIComponent(location.hash.slice(1));
@@ -503,6 +671,7 @@ function route() {
   document.querySelectorAll('.site-nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href').endsWith('#practice') && !/^[a-h][1-8]$/.test(h)));
   if (lessonAt(h)) return openLesson(h);
   if (h === 'daily') return daily();
+  if (h.startsWith('scramble')) return openScramble(readChallenge(h));
   if (h.startsWith('practice/')) return practise(h.slice(9));
   practiceMenu();
 }

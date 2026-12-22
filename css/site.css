@@ -172,3 +172,51 @@ h1, h2 { font-stretch: 112%; font-weight: 800; letter-spacing: -.022em; line-hei
   .play .top-nav { gap: 4px; }
   .play .top-nav .btn { padding-inline: 10px; min-width: 40px; }
 }
+
+/* ---------------------------------------------------------------- every day, and the time scramble */
+#stage { position: relative; }
+.today { display: grid; grid-template-columns: 3fr 2fr; gap: 0; margin-bottom: 72px; border: 3px solid var(--ink); }
+.day { display: flex; gap: 28px; padding: 22px; align-items: center; flex-wrap: wrap; }
+.day h2 { font-size: clamp(24px, 2.4vw, 34px); }
+.day p { margin: 6px 0 14px; color: var(--ink2); }
+.week { list-style: none; display: flex; margin: 0; padding: 0; }
+.week li { width: 44px; text-align: center; }
+.week span { display: block; height: 44px; }
+.week .l span { background: var(--sq-l); }
+.week .d span { background: var(--sq-d); }
+.week .is-today span { box-shadow: inset 0 0 0 4px #ffc21a; }
+.week img { width: 100%; height: 100%; display: block; }
+.week small { font-size: 12px; color: var(--ink2); }
+.week .is-today small { color: var(--ink); font-weight: 700; }
+.rush { display: flex; align-items: center; gap: 20px; padding: 22px; background: #ffc21a; color: #10231b; text-decoration: none; }
+.rush > span:last-child { display: grid; gap: 4px; min-width: 0; }
+.rush .big-clock { flex: none; }
+.rush b { font-size: 24px; font-stretch: 112%; font-weight: 800; line-height: 1.1; }
+.big-clock, .run .clock { font: 800 52px/1 "Archivo"; font-stretch: 125%; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.rush:hover b { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+.pick .rush { margin: 24px 0 0; max-width: 560px; }
+.run { position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; background: #10231b; color: #f1f5e6; padding: 12px 16px; margin-bottom: 14px; }
+.run .clock { min-width: 2.35em; }
+.run .score { font: 800 52px/1 "Archivo"; font-stretch: 125%; color: #ffc21a; }
+.run .float { left: 16px; color: #ffc21a; }
+.run .float.bad { color: #ff8d7c; }
+.run.hot .clock { color: #ff8d7c; }
+.combo { display: flex; gap: 5px; }
+.combo i { flex: 1; height: 14px; background: rgba(255, 255, 255, .16); transition: background .12s, transform .18s; }
+.combo i.on { background: #ffc21a; transform: scaleY(1.35); }
+.running .topline, .running .talk h1, .running .ticks, .running .intro { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .deal .t img, .deal .t .me { animation: deal .42s cubic-bezier(.2, 1.3, .5, 1) backwards; animation-delay: calc(var(--i) * 32ms); }
+  .run.hot .clock { animation: pulse 1s infinite; }
+  .t:hover img, .t:hover .me { transform: translateY(-5%); }
+  .t img, .t .me { transition: transform .14s, opacity .12s; }
+  .say.good { animation: land .28s cubic-bezier(.3, 1.5, .5, 1); }
+}
+@keyframes deal { from { transform: translateY(-40%) scale(.7); opacity: 0; } }
+@keyframes land { from { transform: scale(.97); } }
+@media (max-width: 860px) {
+  .today { grid-template-columns: 1fr; margin-bottom: 48px; }
+  .day { padding: 16px; gap: 16px; }
+  .run { margin: 0 -16px 10px; padding: 8px 16px; }
+  .run .clock, .run .score { font-size: 38px; }
+}

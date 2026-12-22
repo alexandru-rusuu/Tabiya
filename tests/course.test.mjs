@@ -5,6 +5,7 @@ import { Chess } from '../vendor/chess.js';
 import { LESSONS, RANKS } from '../js/lessons.js';
 import { PUZZLES, THEMES } from '../js/puzzles.js';
 import * as course from '../js/course.js';
+import * as games from '../js/games.js';
 
 const m = new Map();
 globalThis.localStorage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), key: (i) => [...m.keys()][i], get length() { return m.size; } };
@@ -77,5 +78,35 @@ describe('progress', () => {
     const b = course.seeded('2026-12-22');
     assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
     assert.notEqual(course.seeded('2026-12-22')(), course.seeded('2026-12-23')());
+  });
+});
+
+describe('reasons to come back', () => {
+  const on = (...list) => Object.fromEntries(list.map((d) => [`2026-12-${String(d).padStart(2, '0')}`, 1]));
+  const now = new Date(2026, 11, 22, 9);
+  test('a challenge link gives both players the same positions, easy ones first', () => {
+    const a = games.runPuzzles('k3f9a');
+    assert.deepEqual(a, games.runPuzzles('k3f9a'));
+    assert.notDeepEqual(a.slice(0, 10), games.runPuzzles('k3f9b').slice(0, 10));
+    assert.equal(new Set(a).size, PUZZLES.length);
+    for (let i = 1; i < 52; i++) assert.ok(a[i].level >= a[i - 1].level);
+    assert.deepEqual(games.readChallenge('scramble/k3f9a/17'), { seed: 'k3f9a', beat: 17 });
+    for (const bad of ['scramble', 'scramble/<b>/3', 'scramble/k3f9a/9999', 'scramble/k3f9a/x']) assert.equal(games.readChallenge(bad), null);
+    assert.ok(games.scrambleText('k3f9a', 17).endsWith('learn.html#scramble/k3f9a/17'));
+  });
+  test('every fifth good move in a row pays, up to ten seconds', () => {
+    assert.deepEqual([0, 1, 5, 9, 10, 15, 20, 45].map(games.bonus), [0, 0, 3, 0, 5, 7, 10, 10]);
+  });
+  test('days in a row: today is not required yet, one day off a week is fine, two are not', () => {
+    assert.equal(games.streak({}, now), 0);
+    assert.equal(games.streak(on(22), now), 1);
+    assert.equal(games.streak(on(20, 21), now), 2);
+    assert.equal(games.streak(on(19, 20, 22), now), 3);
+    assert.equal(games.streak(on(18, 19, 22), now), 1);
+    assert.equal(games.streak(on(16, 18, 20, 21, 22), now), 4);
+    assert.equal(games.streak(on(10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 22), now), 11);
+  });
+  test('the daily result says how it went without giving anything away', () => {
+    assert.equal(games.dailyText({ day: '2026-12-22', marks: [true, false, true], secs: 102 }, 5), 'Tabiya, 22 Dec\n🟩🟨🟩 1:42 · 5 days\nhttps://alexandrusu.me/Tabiya/learn.html#daily');
   });
 });

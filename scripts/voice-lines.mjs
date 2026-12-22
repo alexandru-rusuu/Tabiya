@@ -3,6 +3,7 @@ import { LINES } from '../js/tabiya.js';
 import { LESSONS as TIPS, motifText } from '../js/explain.js';
 import { LESSONS } from '../js/lessons.js';
 import { BOOK } from '../js/openings.js';
+import { readFileSync } from 'node:fs';
 import { clause, normal, sayMove, sentences } from '../js/spoken.js';
 
 const P = ['p', 'n', 'b', 'r', 'q', 'k'];
@@ -14,6 +15,7 @@ const FIXED = `Yes.|Exactly.|That's it.|Good.|Right.|Not that.|Look again.|White
 You have played this one. Again?|Play it to the end and this square is yours. If it goes badly, resign and try again: it still counts once you have made ten moves.
 Stockfish could not start here. You can skip this one.|Out of moves.|Every move has to take something.|That is stalemate: a draw.|The king can still get out.|The king walks away from the check and nothing happens.|There is something better.
 Good. And now?|Yes. Keep going.|Right. Finish it.|Checkmate.|A draw. Exactly what you wanted.|Stalemate. No legal move and no check, so it is a draw.|That is a draw now.|The engine lost its place. Start over?|That was checkmate, on you.
+Solve as many positions as you can in three minutes. Good moves in a row win you time. A wrong one costs ten seconds.|You beat them. Send it back.|A draw. That settles nothing.|They keep the lead. Same positions, one more go?|A new best.|Flag down. One more?|Copied. Paste it to a friend.|As many as you can in three minutes.
 It got taken.|One of us made it.|Now the other side is winning. That last move let them in.|You held it. Half a point, well earned.|It is a draw now.|The win is gone. That last move let them off.
 Done for today.|All three, first try.|The ones you missed are waiting in Practice.|New ones tomorrow.|That's all of them.|This line goes another way.
 Stalemate.|Threefold repetition.|Insufficient material.|50-move rule.|Resignation.|Good, now you can hear me.
@@ -31,6 +33,8 @@ export function allLines() {
   const out = new Set();
   const add = (t) => { const n = t && normal(t); if (n) out.add(n); };
   FIXED.forEach(add);
+  // What Tabiya says when poked (js/life.js needs a page, so it is read as text).
+  for (const [, q] of /QUIPS = \[(.*)\];/.exec(readFileSync(new URL('../js/life.js', import.meta.url), 'utf8'))[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)) add(q.replaceAll("\\'", "'"));
   for (const tone of Object.values(LINES)) for (const v of Object.values(tone)) for (const t of [v].flat()) add(cap(t));
   Object.values(TIPS).forEach(add);
   new Set(BOOK.map((x) => x[0])).forEach((x) => add(`${x}.`));
@@ -97,6 +101,7 @@ export function allLines() {
     add(`You are winning: there is a forced mate in ${n}.`);
     add(`I am winning: there is a forced mate in ${n}.`);
     add(`${n} ${n === 1 ? 'move' : 'moves'}.`);
+    if (n > 1) add(`${n} days in a row.`);
     add(`${n} more ${n === 1 ? 'move' : 'moves'}.`);
     add(`Checkmate in ${n} moves.`);
     for (const w of ['You are', 'I am']) add(`${w} ahead by about ${n} ${n === 1 ? 'point' : 'points'} of material.`);

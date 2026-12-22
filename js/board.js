@@ -1,6 +1,7 @@
 // The board: rendering, click & drag, animations, arrows, classification badges.
 import { CLASS_INFO } from './analysis.js';
 import { isLight } from './chesslib.js';
+import { chipsAt } from './fx.js';
 
 const FILES = 'abcdefgh';
 export let PIECE_SET = 'cburnett';
@@ -156,6 +157,7 @@ export class Board {
     this.checkSq = checkSq;
     this.selected = null;
     this.targetSqs = [];
+    this.grid.querySelector('.fallen')?.classList.remove('fallen');
     this.render();
     const want = anim === true || (Array.isArray(anim) && anim.length);
     if (this.animate && want && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.transition(old, this.pieces, Array.isArray(anim) ? anim : []);
@@ -237,6 +239,7 @@ export class Board {
       fx.style.top = `${y * 12.5}%`;
       fx.innerHTML = pieceImg(g.p.color, g.p.type);
       this.el.appendChild(fx);
+      if (gone.length === 1 && moves.length) setTimeout(() => chipsAt(this, g.sq, 5), longest * 0.8);
       const a = fx.animate(
         [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1)', offset: 0.55 }, { opacity: 0, transform: 'scale(.82)' }],
         { duration: Math.max(longest, 200) + 60, easing: 'ease-in' },

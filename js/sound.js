@@ -149,7 +149,7 @@ export class Sounds {
     return list;
   }
 
-  play(type, { volume = 1 } = {}) {
+  play(type, { volume = 1, rate = 1 } = {}) {
     if (!this.enabled || !RECIPES[type]) return;
     try {
       this.init();
@@ -158,6 +158,7 @@ export class Sounds {
       const list = this.buffers(type);
       const src = this.ctx.createBufferSource();
       src.buffer = list[Math.floor(Math.random() * list.length)];
+      src.playbackRate.value = rate;
       const g = this.ctx.createGain();
       g.gain.value = volume;
       src.connect(g).connect(this.out);
