@@ -10,18 +10,43 @@ import { moveToUci, flipTurn } from './chesslib.js';
 const MAX_PLIES = 400;
 const START = new Chess().fen();
 
+const GLYPH = { '♔': 'K', '♕': 'Q', '♖': 'R', '♗': 'B', '♘': 'N', '♙': '', '♚': 'K', '♛': 'Q', '♜': 'R', '♝': 'B', '♞': 'N', '♟': '' };
+/** Things real files contain and chess.js does not read: several comments in a row, "e.p.", "%" lines, figurines, quotes in names. */
+function clean(text) {
+  const tags = [];
+  const body = [];
+  for (const line of text.split('\n')) {
+    if (line.startsWith('%')) continue;
+    if (!body.length && /^\s*\[\w+\s+".*"\]\s*$/.test(line)) tags.push(line.trim().replace(/\\"/g, "'"));
+    else if (body.length || line.trim()) body.push(line);
+  }
+  const moves = body.join('\n').split(/(\{[^}]*\})/).map((s, i) => (i % 2 ? s : s
+    .replace(/[♔-♟]\uFE0E?/g, (c) => GLYPH[c[0]]).replace(/\s*\be\.\s?p\.?/g, '').replace(/(^|\s)(\d+)\s+(?=[a-hKQRBNO])/g, '$1$2. '))).join('')
+    .replace(/\}\s*\{/g, ' ');
+  return `${tags.join('\n')}${tags.length ? '\n\n' : ''}${moves}`;
+}
+/** What is wrong with it, as exactly as I can tell. */
+function whyNot(text) {
+  if (/^https?:\/\/\S+$/.test(text)) return 'That is a link. I need the moves themselves: copy the PGN, or type the username above.';
+  if (/^([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+ [wb] /.test(text)) return 'That is a single position (FEN). I need the whole game, with its moves.';
+  if (/\[Variant "(?!Standard|Chess|From Position)/i.test(text)) return 'That is a chess variant. I only know normal chess.';
+  if (/\b[SDTL][a-h]?x?[a-h][1-8]/.test(text)) return 'The moves are written with letters from another language. I need the English ones: K, Q, R, B, N.';
+  return 'I could not read that game. Copy the whole PGN, moves included.';
+}
+
 /** Throws an Error whose message can be shown to the person. */
 export function readPGN(text) {
   const all = String(text || '').replace(/\r\n?/g, '\n').trim();
   if (!all) throw new Error('Paste a game first.');
   // Several games in one file: take the first one.
-  const next = all.slice(1).search(/\n\s*\n\s*\[Event /);
-  const one = next > 0 ? all.slice(0, next + 1) : all;
+  const start = all.search(/^(?!\s*(\[|%|$))/m); // where the moves begin
+  const next = start < 0 ? -1 : all.slice(start).search(/\n\s*\[\w+ "/);
+  const one = clean(next > 0 ? all.slice(0, start + next) : all);
   const c = new Chess();
   try {
     c.loadPgn(one);
   } catch {
-    throw new Error('I could not read that game. Copy the whole PGN, moves included.');
+    throw new Error(whyNot(all));
   }
   const h = c.getHeaders();
   const moves = c.history({ verbose: true });
@@ -66,7 +91,7 @@ export async function reviewGame(game, color, { engines, voice, depth = 12, onPr
     const uci = moveToUci(m);
     const e = { by: m.color === color ? 'user' : 'coach', color: m.color, san: m.san, uci, from: m.from, to: m.to, fenBefore: m.before, fenAfter: m.after, move: m, cls: null, evalAfter: scoreAt(i + 1) };
     history.push(e);
-    const pre = lines[i]?.length ? { lines: lines[i] } : null;
+    const pre = lines[i]?.length ? { fen: m.before, lines: lines[i] } : null;
     if (!pre || !e.evalAfter) continue;
     const bookName = bookLookup(history.map((x) => x.san));
     const before = i >= 2 ? history[i - 2].evalAfter : null;
@@ -98,10 +123,11 @@ export async function reviewGame(game, color, { engines, voice, depth = 12, onPr
   for (let i = Math.min(moves.length, 24); i > 0 && !opening; i--) opening = bookLookup(moves.slice(0, i).map((m) => m.san));
   const rec = buildRecord({
     id: newGameId(), rating: 1200, userColor: color, result: outcome,
-    reason: last.isCheckmate() ? 'Checkmate' : res ? 'imported game' : 'the PGN does not give one', opening, pgn: game.pgn, history, acc, counts,
+    reason: last.isCheckmate() ? 'Checkmate' : res ? 'imported game' : 'no result given', opening, pgn: game.pgn, history, acc, counts,
   });
+  if (game.date) rec.played = game.date;
   rec.opponent = (color === 'w' ? game.black : game.white).slice(0, 40);
-  return { rec, notes };
+  return { rec, notes, history };
 }
 
 async function threatOf(engine, fen, stopped) {

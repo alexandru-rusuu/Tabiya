@@ -1,7 +1,7 @@
 // Move classification, win percentages, accuracy.
 import { Chess } from '../vendor/chess.js';
 import {
-  VAL, other, uciToObj, moveToUci, safeMove, uciToSan, hangingLoss, materialOutcome,
+  VAL, other, uciToObj, moveToUci, safeMove, uciToSan, pieces, hangingLoss, materialOutcome,
 } from './chesslib.js';
 
 export { VAL, other, uciToObj, moveToUci, safeMove, uciToSan };
@@ -50,40 +50,67 @@ export function formatScore(score, color = 'w') {
     return m > 0 ? `M${m}` : `-M${Math.abs(m)}`;
   }
   const cp = color === 'w' ? score.cp : -score.cp;
-  return `${cp >= 0 ? '+' : ''}${(cp / 100).toFixed(1)}`;
+  const s = (cp / 100).toFixed(1);
+  if (Number(s) === 0) return '+0.0'; // never "-0.0"
+  return `${cp > 0 ? '+' : ''}${s}`;
 }
 
 export const accuracyFromLoss = (loss) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 
-/** Is the move a sacrifice? (it leaves material hanging or the main line gives material) */
+/** The most a move leaves for the taking (your best piece en prise), minus what the move itself takes. */
+function moveCost(after, m) {
+  const gain = (m.captured ? VAL[m.captured] : 0) + (m.promotion ? VAL[m.promotion] - 1 : 0);
+  let worst = 0;
+  for (const p of pieces(after, m.color)) if (p.type !== 'k' && p.type !== 'p') worst = Math.max(worst, hangingLoss(after, p.square));
+  return worst - gain;
+}
+
+/**
+ * Is the move a real, voluntary sacrifice? It must put a piece en prise that was not already hanging, for clearly
+ * more than it takes, and another legal move must have kept the material (a piece that is lost
+ * whatever you do, a skewer or a fork you are caught in, is not a gift).
+ * Returns false, true (the material stays gone, or no line to tell), or 'offer' when the main line `postLine`
+ * declines it or wins it back: that one has to be clearly better than the quiet moves to be praised.
+ */
 export function detectSacrifice(fenBefore, move, postLine) {
+  const prior = new Chess(fenBefore);
   const after = new Chess(fenBefore);
   const m = safeMove(after, move);
   if (!m) return false;
-  const me = m.color;
-  const capVal = m.captured ? VAL[m.captured] : 0;
-  const prior = new Chess(fenBefore);
-  for (const row of after.board()) {
-    for (const p of row) {
-      if (!p || p.color !== me || p.type === 'k' || p.type === 'p') continue;
-      // only material this move puts en prise (a piece that was already hanging is not a sacrifice)
-      if (p.square !== m.to && hangingLoss(prior, p.square) >= 2) continue;
-      if (hangingLoss(after, p.square) >= 2 && VAL[p.type] - capVal >= 2) return true;
-    }
-  }
-  if (postLine?.pv?.length) {
-    // The material must go at once (your move or the immediate reply) and still be missing once the
-    // exchanges are over; a piece given up later in the line is a different move's sacrifice.
-    const line = [moveToUci(m), ...postLine.pv];
-    const out = materialOutcome(fenBefore, line, me, 7);
-    const first = materialOutcome(fenBefore, line, me, 2);
-    const firstNet = first.moves.reduce((s, mv) => s + (mv.captured ? (mv.color === me ? 1 : -1) * VAL[mv.captured] : 0), 0);
-    if (out.moves.length >= 2 && firstNet <= -2 && out.net <= -2) return true;
-  }
-  return false;
+  const gain = (m.captured ? VAL[m.captured] : 0) + (m.promotion ? VAL[m.promotion] - 1 : 0);
+  const offered = pieces(after, m.color).filter((p) => p.type !== 'k' && p.type !== 'p'
+    && hangingLoss(after, p.square) - gain >= 2
+    && (p.square === m.to || hangingLoss(prior, p.square) < 2)).map((p) => p.square);
+  if (!offered.length) return false;
+  const voluntary = prior.moves({ verbose: true }).some((x) => moveToUci(x) !== moveToUci(m) && moveCost(new Chess(x.after), x) < 2);
+  if (!voluntary) return false;
+  if (!postLine?.pv?.length) return true;
+  const line = materialOutcome(fenBefore, [moveToUci(m), ...postLine.pv], m.color, 8);
+  const reply = line.moves[1];
+  const taken = !!reply?.captured && offered.includes(reply.to);
+  // Something else left hanging that I would not even take: you were just busy with a bigger threat.
+  if (!taken && !offered.includes(m.to)) return false;
+  return taken && line.net <= -2 ? true : 'offer';
 }
 
-/** Classify a move. pre: the analysis before it (MultiPV); postScore: the score after it (white's view). */
+function stalemates(fen, uci) {
+  const c = new Chess(fen);
+  return !!safeMove(c, uciToObj(uci)) && c.isStalemate();
+}
+
+/** Nothing to find: the move takes a piece that was simply hanging, or makes a queen. */
+function plainGain(fen, uci) {
+  if (uci[4] === 'q') return true;
+  const c = new Chess(fen);
+  const to = uci.slice(2, 4);
+  return !!c.get(to) && hangingLoss(c, to) >= 2;
+}
+
+/**
+ * Classify a move. pre: the analysis before it (MultiPV, with its fen if known); postScore: the score after it
+ * (white's view). Brilliant and Great are for finds: never for a forced move, a recapture, or a game
+ * that another move wins just as well.
+ */
 export function classify({ color, uci, pre, postScore, isBook, sacrifice, prevWin, legalCount, isRecapture }) {
   const best = pre.lines[0];
   const winBest = moverWin(color, best.score);
@@ -93,14 +120,28 @@ export function classify({ color, uci, pre, postScore, isBook, sacrifice, prevWi
   if (mateFor(color, best.score) && mateFor(color, postScore)) loss = Math.min(loss, 1);
   const second = pre.lines[1];
   const gap = second ? winBest - moverWin(color, second.score) : 0;
+  // What you had without this move.
+  const other = pre.lines.find((l) => l.move !== uci);
+  const winOther = other ? moverWin(color, other.score) : winBest;
+  // Win percentages hardly move in a won or lost game, so a lost piece or a missed mate needs a closer look.
+  const drop = best.score.cp !== undefined && postScore.cp !== undefined ? (best.score.cp - postScore.cp) * (color === 'w' ? 1 : -1) : 0;
+  const mated = mateFor(color === 'w' ? 'b' : 'w', postScore);
+  const letsMate = mated > 0 && mated <= 3 && best.score.mate === undefined;
+  const slack = drop >= 200 || (mateFor(color, best.score) > 0 && !mateFor(color, postScore));
+  const found = legalCount > 1 && !isRecapture;
 
   let cls;
   if (isBook) cls = 'book';
-  else if ((isBest || loss < 2) && sacrifice && winAfter >= 50 && winBest < 97) cls = 'brilliant';
-  else if (isBest && second && gap >= 15 && legalCount > 1 && !isRecapture && winBest < 98 && winAfter >= 35) cls = 'great';
+  else if (legalCount === 1) {
+    cls = 'best';
+    loss = 0;
+  } else if ((isBest || loss < 2) && sacrifice && found && winAfter >= 50 && winOther < 85 && (sacrifice !== 'offer' || winAfter - winOther >= 5)) cls = 'brilliant';
+  else if (isBest && second && gap >= 15 && found && winOther < 62 && winAfter >= 38 && mateFor(color, best.score) !== 1 && !(pre.fen && plainGain(pre.fen, uci))) cls = 'great';
   else if (isBest) cls = 'best';
+  else if (loss >= 20 && pre.fen && stalemates(pre.fen, uci)) cls = 'blunder'; // thrown away, not merely missed
   else if (loss >= 8 && winBest >= 60 && prevWin != null && winBest - prevWin >= 10 && winAfter >= prevWin - 8) cls = 'miss';
-  else if (loss < 2) cls = 'excellent';
+  else if (letsMate && loss < 5) cls = 'inaccuracy';
+  else if (loss < 2 && !slack) cls = 'excellent';
   else if (loss < 5) cls = 'good';
   else if (loss < 10) cls = 'inaccuracy';
   else if (loss < 20) cls = 'mistake';

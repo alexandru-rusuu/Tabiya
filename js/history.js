@@ -28,9 +28,12 @@ function readJSON(key, fallback, storage) {
 const isQuota = (e) => e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 
 // ------------------------------------------------------------------ games
+const list_ = (x) => (Array.isArray(x) ? x.filter((m) => m && typeof m.fen === 'string' && typeof m.best === 'string') : []);
 export function loadHistory(storage) {
   const list = readJSON(HISTORY_KEY, [], storage);
-  return Array.isArray(list) ? list.filter((g) => g && g.id && typeof g.moves === 'string') : [];
+  return Array.isArray(list) ? list.filter((g) => g && g.id && typeof g.moves === 'string').map((g) => ({
+    ...g, mistakes: list_(g.mistakes), retried: list_(g.retried), cls: Array.isArray(g.cls) ? g.cls : [], ev: Array.isArray(g.ev) ? g.ev : [],
+  })) : [];
 }
 
 /** Writes the list, dropping the oldest games while the browser says the storage is full. */

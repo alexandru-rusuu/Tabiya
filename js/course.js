@@ -4,10 +4,28 @@ import { LESSONS } from './lessons.js';
 const KEY = 'tabiya.course.v1';
 const blank = () => ({ done: {}, solved: 0, tried: 0, missed: [], days: {}, daily: null, best: 0, runs: 0, crown: null });
 
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const num = (x) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+/** Whatever was stored, damaged or edited by hand, comes out in the right shape. */
+function tidy(s) {
+  const b = blank();
+  if (!isObj(s) || !isObj(s.done)) return b;
+  const d = s.daily;
+  return {
+    ...b,
+    done: Object.fromEntries(Object.entries(s.done).filter(([k, v]) => /^[a-h][1-8]$/.test(k) && v)),
+    solved: num(s.solved), tried: num(s.tried), best: num(s.best), runs: num(s.runs),
+    missed: Array.isArray(s.missed) ? s.missed.filter((x) => typeof x === 'string' || typeof x === 'number') : [],
+    days: isObj(s.days) ? Object.fromEntries(Object.entries(s.days).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && num(v)).map(([k, v]) => [k, num(v)])) : {},
+    daily: isObj(d) && /^\d{4}-\d\d-\d\d$/.test(d.day) && Array.isArray(d.marks) ? { day: d.day, marks: d.marks.slice(0, 3).map(Boolean), secs: num(d.secs) } : null,
+    crown: typeof s.crown === 'string' && /^[qrbn]$/.test(s.crown) ? s.crown : null,
+  };
+}
+
 export function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    return s && typeof s === 'object' && s.done ? { ...blank(), ...s } : blank();
+    return tidy(s);
   } catch {
     return blank();
   }
@@ -16,7 +34,8 @@ export function save(s) {
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
-    /* private window or full storage: progress lasts until the page closes */
+    // Private window or full storage: nothing is kept. The page says so (see life.js).
+    globalThis.document?.dispatchEvent(new Event('tabiya:unsaved'));
   }
   return s;
 }
@@ -69,7 +88,17 @@ export function restore(text) {
   const f = JSON.parse(text);
   if (f?.app !== 'tabiya' || typeof f.data !== 'object' || !f.data) throw new Error('Not a Tabiya file');
   const items = Object.entries(f.data).filter(([k, v]) => OWN.test(k) && typeof v === 'string');
-  for (const [, v] of items) JSON.parse(v);
-  for (const [k, v] of items) localStorage.setItem(k, v);
+  if (!items.length) throw new Error('Nothing in it');
+  for (const [k, v] of items) {
+    const x = JSON.parse(v);
+    if (k === KEY && !(isObj(x) && isObj(x.done))) throw new Error('Damaged');
+  }
+  const old = items.map(([k]) => [k, localStorage.getItem(k)]);
+  try {
+    for (const [k, v] of items) localStorage.setItem(k, v);
+  } catch (e) { // no room for all of it: back to what was there
+    for (const [k, v] of old) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+    throw e;
+  }
   return items.length;
 }

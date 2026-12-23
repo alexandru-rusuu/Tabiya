@@ -11,10 +11,16 @@ function modal(data, sr, start, modes, { click = 0.25, clickMs = 1.4, pitch = 1 
     const w = (2 * Math.PI * f * pitch) / sr;
     const n = Math.min(data.length - s0, Math.floor(decay * 7 * sr));
     const phase = Math.random() * Math.PI;
+    // exp(-t / decay) * sin(w * i + phase), each sample from the two before it: no exp or sin per sample.
+    const fall = Math.exp(-1 / (sr * decay));
+    const a = 2 * fall * Math.cos(w);
+    const b = fall * fall;
+    let y = Math.sin(phase);
+    let before = Math.sin(phase - w) / fall;
+    const attack = sr * 0.0006;
     for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const attack = Math.min(1, i / (sr * 0.0006));
-      data[s0 + i] += amp * attack * Math.exp(-t / decay) * Math.sin(w * i + phase);
+      data[s0 + i] += amp * (i < attack ? i / attack : 1) * y;
+      [before, y] = [y, a * y - b * before];
     }
   }
   // the contact click: a very short noise burst through a simple high-pass filter
@@ -129,23 +135,29 @@ export class Sounds {
     this.out.connect(tone).connect(comp).connect(this.ctx.destination);
   }
 
-  buffers(type) {
-    if (this.bufs[type]) return this.bufs[type];
+  make(type) {
     const r = RECIPES[type];
     const sr = this.ctx.sampleRate;
-    const list = [];
-    for (let k = 0; k < VARIANTS; k++) {
-      const buf = this.ctx.createBuffer(1, Math.floor(r.len * sr), sr);
-      const d = buf.getChannelData(0);
-      r.draw(d, sr, 1 + (Math.random() - 0.5) * 0.08);
-      let peak = 0;
-      for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-      const g = peak > 0.9 ? 0.9 / peak : 1;
-      const fade = Math.floor(0.01 * sr);
-      for (let i = 0; i < d.length; i++) d[i] *= g * Math.min(1, (d.length - i) / fade);
-      list.push(buf);
-    }
-    this.bufs[type] = list;
+    const buf = this.ctx.createBuffer(1, Math.floor(r.len * sr), sr);
+    const d = buf.getChannelData(0);
+    r.draw(d, sr, 1 + (Math.random() - 0.5) * 0.08);
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    const g = peak > 0.9 ? 0.9 / peak : 1;
+    const fade = Math.floor(0.01 * sr);
+    for (let i = 0; i < d.length; i++) d[i] *= g * Math.min(1, (d.length - i) / fade);
+    return buf;
+  }
+
+  /** One variant right now, the others one by one afterwards, so that the first sound never holds up a move. */
+  buffers(type) {
+    if (this.bufs[type]) return this.bufs[type];
+    const list = (this.bufs[type] = [this.make(type)]);
+    const more = () => {
+      list.push(this.make(type));
+      if (list.length < VARIANTS) setTimeout(more, 300);
+    };
+    setTimeout(more, 300);
     return list;
   }
 

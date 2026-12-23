@@ -80,9 +80,9 @@ export const LINES = {
     great: ['The only good move, and you found it!', 'Excellent find!'],
     best: ['Exactly what I would have played.', 'Correct.', 'Very precise.'],
     excellent: ['very good.', 'precise.'],
-    inaccuracy: ['A small inaccuracy.', 'It works, but there is something better.'],
-    mistake: ['That gives me a chance.', 'A mistake I can use.'],
-    blunder: ['That is a serious error.', 'This loses a lot.'],
+    inaccuracy: ['Playable, but not your best.', 'It works, but there is something better.'],
+    mistake: ['That gives me a chance.', 'I was hoping for that.'],
+    blunder: ['That is the chance I was waiting for.', 'This loses a lot.'],
     miss: ['you let a chance slip away.'],
     winning: ['The position is winning: keep it simple and safe.'],
     win: 'The win is yours, well played! Review the marked moments of the game.',
@@ -94,11 +94,11 @@ export const LINES = {
     book: ['Theory.', 'Main line.'],
     brilliant: ['Remarkable. A sound sacrifice.', 'A top-level move.'],
     great: ['The only move. Found it.', 'Precision.'],
-    best: ['Correct.', 'The engine move.'],
+    best: ['Correct.', 'No argument from me.'],
     excellent: ['precise.', 'very good.'],
-    inaccuracy: ['Imprecise.', 'There was something more exact.'],
-    mistake: ['An error.', 'That changes the evaluation.'],
-    blunder: ['A decisive error.', 'That loses.'],
+    inaccuracy: ['It costs a little.', 'There was something more exact.'],
+    mistake: ['Now I have something to work with.', 'That changes the evaluation.'],
+    blunder: ['I will not need a second one.', 'That loses.'],
     miss: ['a missed chance.'],
     winning: ['Convert the advantage.'],
     win: 'Congratulations. You played at a very good level.',
@@ -120,11 +120,13 @@ export function voice(rating) {
 
 // ------------------------------------------------------------------ portrait
 // Tabiya's hair is white on one side and dark red on the other, like the two sides of a board, and the gold eyes have
-// rings. One painting (assets/tabiya, see its README), with only the eyes, brows and mouth redrawn for each expression.
-// On top of it: a blink, a yellow stripe on the scarf for every finished row of the course, and the crown at the end.
+// rings. One painting, cut out of its background (assets/tabiya, see its README) in two layers, the head over the scarf,
+// with only the eyes, brows and mouth redrawn for each expression. On top of it: a yellow stripe on the scarf for every
+// finished row of the course, and the crown at the end. life.js takes the same layers and makes them move.
 export const MOODS = ['neutral', 'happy', 'proud', 'wow', 'think', 'worried', 'shock', 'smug', 'wink', 'sleepy'];
-const DIR = 'assets/tabiya/';
-const SHUT = ['happy', 'proud', 'wink', 'sleepy']; // nothing left to blink with
+export const DIR = 'assets/tabiya/';
+/** Where the pictures lie, in the units of the painting: x, y, width, height. */
+export const AT = { layer: [-72, -72, 1104, 1104], face: [396, 340, 448, 344], crown: [404, -166, 330, 230] };
 
 const wear = { stripes: 0, crown: false };
 export function dress(done = {}, crown = null) {
@@ -133,19 +135,23 @@ export function dress(done = {}, crown = null) {
   return wear.stripes;
 }
 
-/** Stripes knitted across the front of the scarf, following its folds. */
-const stripesSVG = (n) => {
-  const d = Array.from({ length: n }, (_, i) => `M${520 + i * 33} ${716 + i * 12}q${13 - i} 30 ${-2 - i * 2} 70`).join('');
-  return n ? `<g class="stripes" fill="none"><path d="${d}" stroke="#7c1410" stroke-width="17" opacity=".55"/><path d="${d}" stroke="#f2b021" stroke-width="13" stroke-dasharray="7 2.4"/></g>` : '';
-};
-const zz = '<g class="zz" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><path d="M262 262h56l-56 66h56"/><path d="M200 150h42l-42 50h42"/></g>';
+/** Stripes knitted across the front of the scarf, following its folds: the path, and the two strokes it is drawn with. */
+export const stripePath = (n) => Array.from({ length: n }, (_, i) => `M${520 + i * 33} ${716 + i * 12}q${13 - i} 30 ${-2 - i * 2} 70`).join('');
+export const YARN = [['#7c1410', 17, 0.55, []], ['#f2b021', 13, 1, [7, 2.4]]];
+const stripesSVG = (n) => (n ? `<g class="stripes" fill="none">${YARN.map(([c, w, o, d]) => `<path d="${stripePath(n)}" stroke="${c}" stroke-width="${w}" opacity="${o}"${d.length ? ` stroke-dasharray="${d.join(' ')}"` : ''}/>`).join('')}</g>` : '');
+const Z = 'M846 -6h54l-54 64h54M930 -84h38l-38 46h38';
+const zz = `<g class="zz" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${Z}" stroke="#10231b" stroke-width="30"/><path d="${Z}" stroke="#ffc21a" stroke-width="15"/></g>`;
+const img = (file, [x, y, w, h]) => `<image href="${DIR}${file}.webp" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 
-/** small: just the face, for sizes where only the eyes and mouth can be read. wide: the whole painting. */
+/**
+ * The figure has no background and stands on the lower edge of its box; the hair may stick out on the other sides.
+ * small: one light picture of the head, for sizes where only the eyes and mouth can be read. wide: down to the coat.
+ */
 export function faceSVG(mood = 'neutral', { small = false, wide = false, stripes = wear.stripes, crown = wear.crown } = {}) {
   const m = MOODS.includes(mood) ? mood : 'neutral';
-  const open = `class="face" role="img" aria-label="Tabiya" data-mood="${m}" preserveAspectRatio="xMidYMid slice"`;
-  if (small) return `<svg viewBox="0 0 160 160" ${open}><image href="${DIR}${m}-s.webp" width="160" height="160"/></svg>`;
-  return `<svg viewBox="${wide ? '0 0 1024 1024' : '170 50 790 790'}" ${open}><g class="pic"><image href="${DIR}${m}.webp" width="1024" height="1024"/>${SHUT.includes(m) ? '' : `<image class="blink" href="${DIR}blink.webp" x="400" y="350" width="440" height="220"/>`}${stripesSVG(stripes)}${crown ? `<image href="${DIR}crown.webp" x="480" y="0" width="450" height="250"/>` : ''}</g>${m === 'sleepy' ? zz : ''}</svg>`;
+  const open = (cls, data = '') => `<span class="face${cls}" role="img" aria-label="Tabiya" data-mood="${m}"${data}>`;
+  if (small) return `${open(' small')}<svg viewBox="12 0 176 176" preserveAspectRatio="xMidYMax meet"><image href="${DIR}${m}-s.webp" width="200" height="176"/></svg></span>`;
+  return `${open('', ` data-stripes="${stripes}" data-crown="${crown ? 1 : 0}"`)}<svg viewBox="${wide ? '0 -25 1000 1000' : '55 0 900 900'}" preserveAspectRatio="xMidYMax meet"><g class="pic">${img('body', AT.layer)}${stripesSVG(stripes)}${img('head', AT.layer)}${img(m, AT.face)}${crown ? img('crown', AT.crown) : ''}</g>${m === 'sleepy' ? zz : ''}</svg></span>`;
 }
 
 /** The small face as a plain picture, for the many comments of a long game. */
@@ -153,6 +159,6 @@ export const faceImg = (mood = 'neutral') => `<img src="${DIR}${MOODS.includes(m
 
 /** Fetches the expressions ahead of time, so the face never blinks out when the mood changes. */
 export function warmFaces() {
-  const load = () => MOODS.forEach((m) => { new Image().src = `${DIR}${m}.webp`; });
+  const load = () => ['body', 'head', 'blink', ...MOODS].forEach((m) => { new Image().src = `${DIR}${m}.webp`; });
   if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 4000 }); else setTimeout(load, 1500);
 }

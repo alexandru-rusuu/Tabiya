@@ -1,7 +1,7 @@
 // Questions you can ask Tabiya while it is your move. The answers come from the position on the board
 // and the engine's score, never from a canned list of tips.
 import { Chess } from '../vendor/chess.js';
-import { VAL, FILES, other, pieces, findKing, hangingLoss, pawnInfo, fileState, phase, undeveloped, shieldPawns, material, fileOf } from './chesslib.js';
+import { VAL, FILES, other, pieces, findKing, hangingLoss, pawnInfo, fileState, phase, undeveloped, shieldPawns, material, fileOf, materialOutcome, uciToObj } from './chesslib.js';
 import { moverWin, mateFor } from './analysis.js';
 
 const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -49,11 +49,34 @@ export function askScore(fen, color, score) {
   return p(head, why.map((t) => `${t[0].toUpperCase()}${t.slice(1)}.`).join(' '));
 }
 
-/** "What should I be thinking about?" A plan, without giving the move away. */
-export function askPlan(fen, color) {
+/** Does the engine's best line win something, or is it the only good move? { mate, quiet } or null. */
+function concrete(fen, color, line) {
+  if (!line?.score || !line.move) return null;
+  const c = new Chess(fen);
+  let m;
+  try { m = c.move(uciToObj(line.move)); } catch { return null; }
+  const mate = mateFor(color, line.score);
+  const net = line.pv?.length ? materialOutcome(fen, line.pv, color, 7).net : 0;
+  const gap = line.second ? moverWin(color, line.score) - moverWin(color, line.second) : 0;
+  if (!mate && net < 2 && !(net >= 1 && gap >= 8) && gap < 15) return null;
+  return { mate: !!mate, quiet: !m.captured && !c.inCheck() };
+}
+
+/**
+ * "What should I be thinking about?" A plan, without giving the move away.
+ * line (optional): the engine's best line, { move, pv, score, second }, where second is the score of the
+ * next best move. Scores are from White's side, as js/engine.js gives them.
+ */
+export function askPlan(fen, color, line = null) {
   const c = new Chess(fen);
   if (c.inCheck()) return p('One thing only: getting out of check. Look at all three ways, moving, blocking and taking.');
   const out = [];
+  const now = concrete(fen, color, line);
+  if (now) {
+    out.push(now.mate ? 'There is a forced mate here.' : 'There is something concrete here.');
+    out.push(now.quiet ? 'It starts with a quiet move, not with a check or a capture.' : 'Look at every check and every capture before anything else.');
+    return p(out.join(' '));
+  }
   const theirs = loose(c, other(color));
   const mine = loose(c, color);
   if (theirs.length) out.push('Something of mine is not properly protected. Find it before you do anything else.');
@@ -62,8 +85,8 @@ export function askPlan(fen, color) {
   if (ph === 'endgame') {
     const k = findKing(c, color);
     const passed = pawnInfo(c, color).passed;
-    if (passed.length) out.push(`Your passed pawn on ${esc(passed[0])} is the plan. Bring the king and a rook behind it.`);
-    if ('18'.includes(k[1])) out.push('Your king is still at home. In an ending it is a fighting piece, so walk it to the middle.');
+    if (passed.length) out.push(`Your passed pawn on ${esc(passed[0])} is the plan.${pieces(c, color).some((x) => x.type === 'r') ? ' Bring the king and a rook behind it.' : ''}`);
+    if (k[1] === (color === 'w' ? '1' : '8')) out.push('Your king is still at home. In an ending it is a fighting piece, so walk it to the middle.');
     if (!passed.length) out.push('Look at the pawns: where do you have more of them than I do? That is where a passed pawn comes from.');
   } else {
     const n = undeveloped(c, color);
@@ -73,7 +96,9 @@ export function askPlan(fen, color) {
       const rook = pieces(c, color).find((x) => x.type === 'r' && fileState(c, fileOf(x.square), color) === 'closed');
       const f = [3, 4, 2, 5, 0, 1, 6, 7].find((i) => fileState(c, i, color) !== 'closed');
       if (rook && f !== undefined) out.push(`The ${FILES[f]}-file has no pawn of yours on it. A rook would like it there.`);
-      if (castled(c, other(color)) && shieldPawns(c, other(color)).length < 3) out.push('The pawns around my king have moved. That is worth aiming at.');
+      // A king in the corner has only two pawns in front of him to begin with.
+      const shield = 'ah'.includes(findKing(c, other(color))[0]) ? 2 : 3;
+      if (castled(c, other(color)) && shieldPawns(c, other(color)).length < shield) out.push('The pawns around my king have moved. That is worth aiming at.');
     }
   }
   if (!out.length) out.push('Nothing is burning. Find the piece of yours that does the least and give it a better square.');

@@ -22,12 +22,22 @@ function showUpdateToast(worker) {
 // Tell the worker what this page already loaded (before it was in control),
 // so anything not in its precache list is available offline as well.
 function reportLoaded(worker) {
-  const urls = [location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name)]
+  const urls = performance.getEntriesByType('resource').map((e) => e.name)
     .filter((u) => u.startsWith(location.origin));
   worker.postMessage({ type: 'CACHE_URLS', urls: [...new Set(urls)] });
 }
 
+// Stockfish and the big pictures (1.7 MB), for playing offline later. Pages that use them load them anyway; everybody
+// else gets them after a while, but not on mobile data or a slow line unless the app is installed.
+function fetchTheRest(worker) {
+  const { saveData, type, effectiveType } = navigator.connection || {};
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (saveData || (!installed && (type === 'cellular' || /[23]g/.test(effectiveType)))) return;
+  setTimeout(() => worker.postMessage({ type: 'LATER' }), 10000);
+}
+
 async function register() {
+  await globalThis.tabiyaBusy; // main.js is loading Stockfish: the page comes first
   const reg = await navigator.serviceWorker.register('sw.js');
   const hadController = !!navigator.serviceWorker.controller;
 
@@ -49,7 +59,10 @@ async function register() {
   });
 
   const ready = await navigator.serviceWorker.ready;
-  if (ready.active) reportLoaded(ready.active);
+  if (ready.active) {
+    reportLoaded(ready.active);
+    fetchTheRest(ready.active);
+  }
 
   // Long sessions (an installed app left open) still pick up new versions.
   setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);

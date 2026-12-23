@@ -38,10 +38,9 @@ const PIECE_SETS = [
   ['cburnett', 'Classic'], ['merida', 'Merida'], ['chessnut', 'Chessnut'], ['fantasy', 'Fantasy'], ['papercut', 'Papercut'],
   ['pixel', 'Pixel'],
 ];
-const PRESETS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
 
 const DEFAULTS = {
-  rating: 1200, color: 'w', depth: 14, pause: true, threats: true, mind: false, sound: true,
+  rating: 800, color: 'w', depth: 14, pause: true, threats: true, mind: false, sound: true,
   board: 'mat', pieces: 'cburnett', theme: 'auto', coords: true, dots: true, anim: true,
 };
 const clampRating = (r) => Math.max(RATING_MIN, Math.min(RATING_MAX, Number(r) || DEFAULTS.rating));
@@ -72,7 +71,7 @@ const saveSettings = () => {
 const S = {
   chess: new Chess(),
   userColor: 'w',
-  rating: 1200,
+  rating: 800,
   history: [],
   feed: [],
   gen: 0,
@@ -95,6 +94,8 @@ const S = {
   record: null, // this game as it went into the history, once it is over
   retried: [], // mistakes you took back in this game: they still become puzzles
   replay: null,
+  lesson: null, // the course square this game is for
+  branch: null, // your own idea, tried out in a finished game: { chess, moves, score, best, item }
 };
 
 let analyzer;
@@ -113,42 +114,74 @@ const asked = (() => {
 async function boot() {
   const course = loadCourse();
   dress(course.done, course.crown);
-  applyLook();
-  $('loading-face').innerHTML = faceSVG('think');
-  warmFaces();
-  $('brand-face').innerHTML = faceSVG('happy', { small: true });
+  analyzer = new Engine(SF_URL);
+  botEngine = new Engine(SF_URL);
+  setPieceSet(settings.pieces);
   board = new Board($('board'), { canSelect, targets, onMove: onBoardMove });
   board.setPosition(START_FEN);
-  applyLook();
-  setupUI();
+  applyLook(true);
+  $('brand-face').innerHTML = faceSVG('happy', { small: true });
   setMood('neutral');
-  if (location.protocol === 'file:') return;
-  try {
-    analyzer = new Engine(SF_URL);
-    botEngine = new Engine(SF_URL);
-    await Promise.all([analyzer.init(), botEngine.init()]);
-  } catch (e) {
-    console.error(e);
-    $('loading-text').innerHTML = 'Stockfish could not start.<br>Open the app through a web server: run <b>start.bat</b> (or <code>npm start</code>) and go to <b>http://localhost:8080</b>.';
-    return;
+  await sleep(0); // a breath, so that a slow phone can answer a touch in between
+  setupUI();
+  firstView();
+  replayEarly();
+  await (globalThis.tabiyaBusy = loadEngines()); // pwa.js waits for it too
+  // Only now, so that the pictures don't slow the engine down.
+  if (!navigator.connection?.saveData) warmFaces();
+}
+
+// Stockfish loads behind the page. What is asked of it meanwhile waits in its queue, so a game can start right away.
+let engines = null; // the promise of the current attempt: true once they run, false if they could not start
+let enginesUp = false;
+function loadEngines() {
+  $('engine-note').classList.add('hidden');
+  return (engines ||= Promise.allSettled([analyzer.init(), botEngine.init()]).then((all) => {
+    const failed = all.find((x) => x.status === 'rejected');
+    if (!failed) return (enginesUp = true);
+    console.error(failed.reason);
+    engines = null;
+    $('engine-note').classList.remove('hidden');
+    return false;
+  }));
+}
+/** What the status line says while Stockfish works, or while it is still on its way. */
+const working = (text) => setStatus(enginesUp ? text : 'Waiting for Stockfish to load', true);
+
+/** Buttons pressed and settings changed while the scripts were still on their way (see the end of play.html). */
+function replayEarly() {
+  const early = window.tabiyaEarly?.stop() || [];
+  for (const { el, value, checked } of early) {
+    if (value === undefined) el.click();
+    else {
+      Object.assign(el, { value, checked });
+      el.dispatchEvent(new Event('input'));
+    }
   }
-  $('loading').classList.add('hidden');
-  if (new URLSearchParams(location.search).has('review')) {
-    restoreGame();
-    if (canLeaveGame()) return openImport();
+}
+
+/** Where this visit starts: play.html shows the same dialog before the scripts arrive. */
+function firstView() {
+  const query = new URLSearchParams(location.search);
+  const train = query.has('train') && loadHistory().length;
+  if (query.has('review') || train) {
+    // If the saved game is waiting for Tabiya's move, that comes first: only then can it be set aside.
+    if (restoreGame() && ['analyzing', 'bot'].includes(S.phase)) return canLeaveGame();
+    return train && !query.has('review') ? startTraining() : openImport();
   }
   if (asked.mind && !asked.rating) {
     restoreGame();
     openSetup();
   } else if (asked.rating) {
-    if (!asked.lesson) restoreGame(); // a game in progress stays there behind the dialog
+    // A game in progress stays there behind the dialog; the one for this very lesson simply goes on.
+    if (restoreGame() && asked.lesson && S.lesson === asked.lesson) return;
     settings.rating = asked.rating;
     openSetup();
   } else if (!restoreGame()) openSetup();
 }
 
 // ================================================================ look
-function applyLook() {
+function applyLook(starting = false) {
   const root = document.documentElement;
   root.dataset.board = settings.board;
   if (settings.theme === 'auto') delete root.dataset.theme;
@@ -158,7 +191,7 @@ function applyLook() {
   board.animate = settings.anim;
   board.el.classList.toggle('no-coords', !settings.coords);
   board.el.classList.toggle('hide-dots', !settings.dots);
-  board.refreshPieces();
+  if (!starting) board.refreshPieces();
   document.querySelectorAll('#color-seg img').forEach((img, i) => (img.src = pieceSrc(i === 0 ? 'w' : 'b', 'k')));
   if (S.started) {
     renderPlayers();
@@ -177,12 +210,15 @@ function setStatus(text, busy = false) {
 }
 
 function renderCoachCard() {
-  $('coach-rating').textContent = ratingLabel(S.rating);
-  $('coach-tier').textContent = tierName(S.rating);
+  const guest = S.mode === 'replay' && S.replay?.opponent; // a game played somewhere else: nobody here has a rating
+  $('coach-rating').textContent = guest ? '' : ratingLabel(S.rating);
+  $('coach-rating').classList.toggle('hidden', !!guest);
+  $('coach-tier').textContent = guest ? 'Going through your game' : tierName(S.rating);
 }
 
 // ================================================================ board
 function canSelect(sq) {
+  if (canTry()) { const c = desk(); return c.get(sq)?.color === c.turn(); }
   if (S.phase === 'guess' && S.view === null) return S.chess.get(sq)?.color === other(S.userColor);
   if (S.phase !== 'user' || S.view !== null) return false;
   const p = S.chess.get(sq);
@@ -190,10 +226,11 @@ function canSelect(sq) {
 }
 
 function targets(sq) {
-  return [...new Set(S.chess.moves({ square: sq, verbose: true }).map((m) => m.to))];
+  return [...new Set((canTry() ? desk() : S.chess).moves({ square: sq, verbose: true }).map((m) => m.to))];
 }
 
 async function onBoardMove(from, to, { dragged }) {
+  if (canTry()) return tryMove(from, to, !dragged);
   const moves = S.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
   if (!moves.length) return;
   if (S.phase === 'guess') return S.guess?.({ from, to });
@@ -240,6 +277,10 @@ function animFor(move) {
 }
 
 function currentView() {
+  if (S.branch?.moves.length) {
+    const move = S.branch.moves.at(-1);
+    return { fen: S.branch.chess.fen(), entry: { by: 'idea', from: move.from, to: move.to, move, evalAfter: S.branch.score } };
+  }
   if (S.view === null) return { fen: S.chess.fen(), entry: S.history[S.history.length - 1] || null };
   if (S.view === -1) return { fen: START_FEN, entry: null };
   const entry = S.history[S.view];
@@ -256,7 +297,8 @@ function refreshBoard(anim = []) {
     anim,
   });
   board.setBadge(entry && (entry.cls || entry.pending) ? { sq: entry.to, cls: entry.cls, pending: !!entry.pending } : null);
-  if (S.view === null) board.setArrows(S.arrows);
+  if (S.branch) board.setArrows(S.branch.best ? [{ from: S.branch.best.slice(0, 2), to: S.branch.best.slice(2, 4), color: 'best' }] : []);
+  else if (S.view === null) board.setArrows(S.arrows);
   else {
     board.setArrows(entry && entry.by === 'user' && BAD.has(entry.cls) ? bestArrows(entry) : []);
     board.setMarks([]);
@@ -293,13 +335,14 @@ function renderPlayers() {
     const mat = (c) => pcs.filter((p) => p.color === c).reduce((s, p) => s + VAL[p.type], 0);
     const adv = mat(color) - mat(opp);
     const isUser = color === S.userColor;
+    const guest = !isUser && S.mode === 'replay' && S.replay?.opponent;
     const on = S.started && turn === color && (S.mode === 'train' ? S.phase === 'user' : ['user', 'bot', 'analyzing'].includes(S.phase)) && S.view === null;
     const el = $(id);
     el.className = `player${on ? ' on' : ''}`;
     el.innerHTML = `
-      <div class="pav">${isUser ? `<img src="${pieceSrc(color, 'k')}" alt="" style="width:80%">` : faceSVG(S.mood, { small: true })}</div>
+      <div class="pav">${isUser || guest ? `<img src="${pieceSrc(color, 'k')}" alt="" width="30" height="30" style="display:block">` : faceSVG(S.mood, { small: true })}</div>
       <div>
-        <div class="pname">${isUser ? 'You' : 'Tabiya'}<small>${isUser ? (color === 'w' ? 'white' : 'black') : ratingLabel(S.rating)}</small></div>
+        <div class="pname">${isUser ? 'You' : guest ? esc(guest) : 'Tabiya'}<small>${isUser || guest ? (color === 'w' ? 'white' : 'black') : ratingLabel(S.rating)}</small></div>
         <div class="caps">${caps.map((t) => pieceImg(opp, t)).join('')}${adv > 0 ? `<span class="adv">+${adv}</span>` : ''}</div>
       </div>
       <span class="turn">${on ? (isUser ? 'Your move' : 'Thinking') : S.phase === 'decide' && isUser ? 'Your call' : ''}</span>`;
@@ -308,7 +351,7 @@ function renderPlayers() {
 
 function renderEval() {
   const { entry } = currentView();
-  const score = S.view === null ? S.evalScore : entry?.evalAfter || { cp: 20 };
+  const score = S.branch ? S.branch.score || S.branch.from : S.view === null ? S.evalScore : entry?.evalAfter || { cp: 20 };
   const w = whiteWin(score);
   const meter = $('meter-fill').parentElement;
   meter.classList.toggle('flip', S.userColor === 'b');
@@ -319,9 +362,10 @@ function renderEval() {
   drawGraph();
 }
 
+let graphWidth = 300; // kept by a ResizeObserver: asking the page each time would force a layout
 function drawGraph() {
   const svg = $('graph');
-  const W = svg.clientWidth || 300;
+  const W = graphWidth;
   const H = 60;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const pts = [{ i: -1, w: 50 }];
@@ -335,7 +379,7 @@ function drawGraph() {
     const v = userUp ? w : 100 - w;
     return H - 4 - (v / 100) * (H - 8);
   };
-  const ink = getComputedStyle(document.body).color;
+  const ink = 'var(--ink)';
   let d = `M${X(-1)} ${H - 4}`;
   pts.forEach((p) => (d += ` L${X(p.i)} ${Y(p.w)}`));
   d += ` L${X(pts[pts.length - 1].i)} ${H - 4} Z`;
@@ -384,7 +428,7 @@ function bindMsg(node) {
 function feedHTML(it) {
   const info = it.cls ? CLASS_INFO[it.cls] : null;
   const head = it.kind === 'user' && (info || it.pending)
-    ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span style="color:${info.color}">${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analysing…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${it.ev || ''}</span></div>`
+    ? `<div class="mhead">${info ? `<span class="tag" style="background:${info.color}">${info.icon}</span><span>${info.label}</span>` : '<span class="tag" style="background:#6b7c80">…</span><span>Analysing…</span>'}<span>· ${esc(it.san)}</span><span class="ev">${esc(it.ev || '')}</span></div>`
     : '';
   const cls = ['msg', it.kind === 'coach' ? 'coach-move' : '', it.ply != null ? 'click' : '', it.retracted ? 'retracted' : ''].join(' ');
   return `<div class="${cls}" data-id="${it.id}"><div class="mav">${faceImg(it.mood || 'neutral')}</div><div class="mbody">${head}${it.html}</div></div>`;
@@ -395,7 +439,7 @@ function renderFeed() {
   el.innerHTML = S.feed.length ? S.feed.map(feedHTML).join('') : '<div class="empty">Tabiya\'s commentary appears here.</div>';
   el.querySelectorAll('.msg.click').forEach(bindMsg);
   renderFeedActive();
-  if (S.view === null) el.scrollTop = el.scrollHeight;
+  if (S.view === null && S.feed.length) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
 }
 
 function renderFeedActive() {
@@ -424,6 +468,7 @@ function updateFeed(item) {
 // ================================================================ move sheet
 function renderSheet() {
   const el = $('sheet');
+  if (el.classList.contains('hidden')) return; // drawn when its tab is opened
   if (S.mode === 'train') {
     el.innerHTML = '<div class="empty">Training position: there is no move list here.<br>Exit training to get back to your game.</div>';
     return;
@@ -441,7 +486,7 @@ function renderSheet() {
       if (!e) return '<td></td>';
       const info = e.cls ? CLASS_INFO[e.cls] : null;
       const ci = e.pending ? '<span class="ci" style="background:#6b7c80">…</span>' : info ? `<span class="ci" style="background:${info.color}" title="${info.label}">${info.icon}</span>` : '<span class="ci"></span>';
-      return `<td><div class="mv${j === active ? ' active' : ''}" data-i="${j}">${ci}${esc(e.san)}</div></td>`;
+      return `<td><button class="mv${j === active ? ' active' : ''}" data-i="${j}"${j === active ? ' aria-current="true"' : ''}>${ci}${esc(e.san)}</button></td>`;
     };
     rows += `<tr><td class="no">${i / 2 + 1}.</td>${cell(i)}${cell(i + 1)}</tr>`;
   }
@@ -467,7 +512,8 @@ function setActions(list) {
 function renderActions() {
   const el = $('actions');
   el.innerHTML = '';
-  const list = S.mode === 'replay' ? replayActions()
+  const list = S.branch ? [{ label: 'Take that back', on: () => navStep(-1) }, { label: 'Back to the game', cls: 'accent', on: () => { leaveBranch(); refreshBoard(true); } }]
+    : S.mode === 'replay' ? replayActions()
     : S.view !== null ? [...(S.phase === 'over' ? mistakeActions() : []), { label: 'Back to game', cls: S.phase === 'over' ? '' : 'accent', on: exitView }] : S.liveActions;
   for (const a of list) {
     const btn = document.createElement('button');
@@ -479,6 +525,7 @@ function renderActions() {
 }
 
 function updateTools() {
+  document.body.classList.toggle('stepping', S.history.length > 0 && (S.mode === 'replay' || (S.mode === 'game' && (S.phase === 'over' || S.view !== null))));
   $('btn-ask').disabled = !(S.mode === 'game' && S.phase === 'user' && S.view === null);
   if (S.mode !== 'game') {
     $('btn-hint').disabled = !(S.mode === 'train' && S.phase === 'user' && !T.done);
@@ -527,6 +574,8 @@ function startGame(back = null) {
   S.gen++;
   $('promo').classList.add('hidden');
   S.gameId = newGameId();
+  S.lesson = back ? null : asked.lesson;
+  S.branch = null;
   tone('start');
   analyzer.cancelAll();
   botEngine.cancelAll();
@@ -610,6 +659,7 @@ async function userMove(mv, animate) {
     fenBefore, fenAfter: S.chess.fen(), move: { ...move }, pending: true,
   };
   S.history.push(entry);
+  saveGame();
   speech.hush();
   moveSound(move);
   board.announceMove('user', move.san);
@@ -618,7 +668,7 @@ async function userMove(mv, animate) {
   updateTools();
   setActions([]);
   setMood('think');
-  setStatus('Analysing your move', true);
+  working('Analysing your move');
 
   const prevCoach = idx >= 1 && S.history[idx - 1].by === 'coach' ? S.history[idx - 1] : null;
   if (prevCoach?.threatPromise) await prevCoach.threatPromise;
@@ -664,10 +714,13 @@ async function userMove(mv, animate) {
   } else {
     Object.assign(entry, { cls: null, pre, postLine, evalAfter: postScore, explanation: `<p>You played <b>${esc(move.san)}</b>.</p>`, mood: 'neutral' });
   }
+  await sleep(0); // explaining takes a while on a slow phone: let it catch up before drawing
+  if (gen !== S.gen) return;
   entry.pending = false;
   S.evalScore = postScore;
   Object.assign(item, { pending: false, cls: entry.cls, html: entry.explanation, mood: entry.mood, ev: formatScore(postScore, S.userColor) });
   updateFeed(item);
+  if (entry.cls) board.announce(`${CLASS_INFO[entry.cls].label}. ${plain(entry.explanation)}`);
   setMood(entry.mood);
   speech.say(entry.explanation, { fresh: true });
   if (['brilliant', 'great'].includes(entry.cls)) { tone('great'); fx.chipsAt(board, move.to, entry.cls === 'brilliant' ? 26 : 14, { spread: 1.5 }); }
@@ -755,7 +808,7 @@ async function botTurn() {
   updateTools();
   renderActions();
   setMood('think');
-  setStatus('Thinking', true);
+  working('Thinking');
   renderPlayers();
   const fen = S.chess.fen();
   const t0 = performance.now();
@@ -904,19 +957,19 @@ function endGame(result, reason) {
   setMood(mood, 'Game over');
   speech.say(`<p>${esc(reason)}. ${V.end(result)}</p>`);
   pushFeed({ kind: 'note', mood, html: `<p><b>${esc(reason)}.</b> ${V.end(result)}</p>` });
+  const played = S.history.length > 0;
   setActions([
-    { label: 'Review this game', cls: 'accent', on: startReview },
-    { label: 'Summary', on: showSummary },
-    { label: 'New game', on: openSetup },
+    ...(played ? [{ label: 'Review this game', cls: 'accent', on: startReview }, { label: 'Summary', on: showSummary }] : []),
+    { label: 'New game', cls: played ? '' : 'accent', on: openSetup },
   ]);
   refreshBoard();
   tone(result);
-  localStorage.removeItem('tabiya.game.v3');
+  try { localStorage.removeItem('tabiya.game.v3'); } catch { /* blocked storage: there was nothing in it */ }
   const mated = reason === 'Checkmate';
   if (mated) fx.topple(board, S.chess.board().flat().find((p) => p && p.type === 'k' && p.color === S.chess.turn()).square);
   if (result === 'win') setTimeout(() => fx.cheer($('board')), mated ? 500 : 0);
   const gen = S.gen;
-  setTimeout(() => { if (gen === S.gen) showSummary(); }, mated ? 1900 : 900);
+  if (played) setTimeout(() => { if (gen === S.gen && !S.branch) showSummary(); }, mated ? 1900 : 900);
 }
 
 function stats(by) {
@@ -981,6 +1034,7 @@ function takeback() {
   analyzer.cancelAll();
   botEngine.cancelAll();
   S.cache.clear();
+  S.branch = null;
   $('summary').classList.add('hidden');
   $('promo').classList.add('hidden');
   while (S.history.length > S.from) {
@@ -1014,7 +1068,7 @@ async function hint() {
   if (S.phase !== 'user' || S.view !== null) return;
   const gen = S.gen;
   const fen = S.chess.fen();
-  setStatus('Looking for a hint', true);
+  working('Looking for a hint');
   const pre = await preAnalysis(fen);
   setStatus('Your move');
   if (gen !== S.gen || S.chess.fen() !== fen || !pre?.lines.length) return;
@@ -1042,7 +1096,7 @@ function ask() {
     setActions([]);
     const gen = S.gen;
     const fen = S.chess.fen();
-    setStatus('Let me look', true);
+    working('Let me look');
     const last = S.history[S.history.length - 1];
     if (last?.threatPromise) await last.threatPromise;
     const pre = await preAnalysis(fen);
@@ -1057,12 +1111,13 @@ function ask() {
   setActions([
     { label: 'What are you up to?', on: answer('What are you up to?', (fen, pre, last) => askThreat(fen, me, last?.threat ? threatInfo(last.threat.fen, last.threat.line, other(me)) : null)) },
     { label: 'Who is better?', on: answer('Who is better?', (fen, pre) => askScore(fen, me, pre?.lines[0]?.score || S.evalScore)) },
-    { label: 'What should I look at?', on: answer('What should I look at?', (fen) => askPlan(fen, me)) },
+    { label: 'What should I look at?', on: answer('What should I look at?', (fen, pre) => askPlan(fen, me, pre?.lines?.[0] ? { ...pre.lines[0], second: pre.lines[1]?.score } : null)) },
   ]);
 }
 
 // ---- walking through your own mistakes, in a finished game or a replay
-const badPlies = () => S.history.map((e, i) => (e.by === 'user' && BAD.has(e.cls) ? i : -1)).filter((i) => i >= 0);
+// (in a stored game only those with something to show for them: small slips are not kept)
+const badPlies = () => S.history.map((e, i) => (e.by === 'user' && BAD.has(e.cls) && (S.mode !== 'replay' || e.pre) ? i : -1)).filter((i) => i >= 0);
 
 function mistakeActions() {
   const bad = badPlies();
@@ -1081,13 +1136,14 @@ function nextMistake(bad) {
 
 function startReview() {
   const bad = badPlies();
-  if (!bad.length) toast('No mistakes to show. Step through with the arrow keys.');
+  if (!bad.length) toast('No mistakes to show. Step through with the arrows.');
   enterView(bad.length ? bad[0] : 0);
   scrollTo({ top: 0 });
 }
 
 function enterView(i) {
   if (!S.history.length) return;
+  leaveBranch();
   if (i >= S.history.length - 1 && S.view === null) return;
   const prev = S.view === null ? S.history.length - 1 : S.view;
   S.view = Math.max(-1, Math.min(S.history.length - 1, i));
@@ -1099,6 +1155,7 @@ function enterView(i) {
 }
 
 function exitView() {
+  leaveBranch();
   const prev = S.view;
   S.view = null;
   updateTools();
@@ -1110,12 +1167,88 @@ function exitView() {
 
 function navStep(d) {
   if (!S.history.length) return;
+  if (S.branch) {
+    if (d > 0) return;
+    const m = S.branch.moves.pop();
+    S.branch.chess.undo();
+    if (!S.branch.moves.length) leaveBranch();
+    else lookAtBranch();
+    return refreshBoard([{ from: m.to, to: m.from }]);
+  }
   const cur = S.view === null ? S.history.length - 1 : S.view;
   const next = cur + d;
   if (next < -1) return;
   if (next >= S.history.length - 1) {
     if (S.view !== null) exitView();
   } else enterView(next);
+}
+
+// ---- your own ideas, in a finished game: put any piece anywhere it may go and see what comes of it
+const canTry = () => (S.mode === 'replay' || (S.mode === 'game' && S.phase === 'over')) && S.history.length > 0;
+const desk = () => S.branch?.chess || new Chess(currentView().fen);
+
+async function tryMove(from, to, animate) {
+  const chess = desk();
+  let promotion;
+  if (chess.moves({ square: from, verbose: true }).some((m) => m.to === to && m.promotion)) {
+    promotion = await choosePromotion(chess.turn());
+    if (!promotion || !canTry()) return refreshBoard();
+  }
+  if (!S.branch) {
+    const now = currentView();
+    // The move that was played anyway is no idea of yours: just step on.
+    const ply = (S.view ?? S.history.length - 1) + 1;
+    const real = S.history[ply];
+    if (real && real.uci === from + to + (promotion || '')) return navStep(1);
+    S.branch = { chess, moves: [], score: null, from: now.entry?.evalAfter || { cp: 20 }, best: null, item: null, gen: 0 };
+    S.branch.item = pushFeed({ kind: 'note', mood: 'think', html: '' });
+  }
+  const move = safeMove(S.branch.chess, { from, to, promotion });
+  if (!move) return;
+  S.branch.moves.push(move);
+  moveSound(move);
+  lookAtBranch();
+  refreshBoard(animate ? animFor(move) : []);
+}
+
+async function lookAtBranch() {
+  const b = S.branch;
+  const g = ++b.gen;
+  const { chess } = b;
+  const fen = chess.fen();
+  const line = `<p><b>Your idea:</b> ${esc(movesText(b.moves))}</p>`;
+  const tell = (html) => { b.item.html = line + html; updateFeed(b.item); $('feed').scrollTop = $('feed').scrollHeight; };
+  b.score = b.best = null;
+  analyzer.cancelAll();
+  renderActions();
+  if (chess.isGameOver()) {
+    const mate = chess.isCheckmate();
+    b.score = mate ? { mate: chess.turn() === 'b' ? 1 : -1 } : { cp: 0 };
+    return tell(`<p>${mate ? 'And that is mate.' : 'A draw.'}</p>`);
+  }
+  tell('<p class="muted">Let me look…</p>');
+  const r = await analyzer.analyze(fen, { depth: 16, multipv: 1, movetime: 3000 });
+  const top = r?.lines[0];
+  if (S.branch !== b || g !== b.gen || !top) return;
+  Object.assign(b, { score: top.score, best: top.move });
+  tell(`<p><b>${formatScore(top.score, S.userColor)}</b> for you. ${chess.turn() === S.userColor ? 'Next I would play' : 'The best answer is'} <b>${esc(uciToSan(fen, top.move))}</b>.</p><p class="muted">${formatLine(fen, top.pv, 6)}</p>`);
+  refreshBoard();
+}
+
+/** "14… Nf6 15. Bg5" from verbose moves. */
+const movesText = (moves) => moves.map((m, i) => {
+  const no = m.before.split(' ')[5];
+  return `${m.color === 'w' ? `${no}. ` : i ? '' : `${no}… `}${m.san}`;
+}).join(' ');
+
+function leaveBranch() {
+  if (!S.branch) return;
+  const { item } = S.branch;
+  S.branch = null;
+  analyzer.cancelAll();
+  S.feed = S.feed.filter((f) => f !== item);
+  renderFeed();
+  renderActions();
 }
 
 function buildPGN() {
@@ -1142,27 +1275,55 @@ async function copyPGN() {
 }
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2200) {
   const el = $('toast');
   el.textContent = text;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
 }
 
 // ================================================================ saving
+const plain = (html) => new DOMParser().parseFromString(html || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+/** Commentary read back from storage may come from somebody else's save file: keep our own simple markup, nothing that can run. */
+const KEEP = new Set(['P', 'B', 'I', 'EM', 'STRONG', 'BR', 'SPAN', 'SMALL', 'UL', 'LI']);
+function safeHTML(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  for (const el of [...doc.body.querySelectorAll('*')]) {
+    if (!KEEP.has(el.tagName)) { el.replaceWith(doc.createTextNode(el.textContent)); continue; }
+    for (const a of [...el.attributes]) if (a.name !== 'class') el.removeAttribute(a.name);
+  }
+  return doc.body.innerHTML;
+}
+
+let told = false;
+function unsaved() {
+  if (told) return;
+  told = true;
+  toast('This browser won\'t let me save. Your progress lasts until you close the page.', 6000);
+}
+document.addEventListener('tabiya:unsaved', unsaved);
+
+// The same game open in a second tab: the tab you come back to picks up what was played in the other one.
+let elsewhere = false;
+addEventListener('storage', (e) => { if (e.key === 'tabiya.game.v3') elsewhere = true; });
+addEventListener('focus', () => { if (elsewhere && S.mode === 'game' && !importing) location.replace(location.pathname); });
+
 function saveGame() {
-  if (!S.started || S.phase === 'over' || S.mode !== 'game') return;
+  if (!S.started || S.phase === 'over' || S.mode !== 'game' || elsewhere) return;
+  const last = S.history.at(-1);
   const data = {
     gameId: S.gameId, rating: S.rating, userColor: S.userColor, evalScore: S.evalScore, retried: S.retried,
-    from: S.from, chair: S.chair, mind: S.mind, helped: S.helped,
+    from: S.from, chair: S.chair, mind: S.mind, helped: S.helped, lesson: S.lesson,
+    // Your move that is still being looked at: after a reload it is simply played again.
+    now: last?.pending ? { from: last.from, to: last.to, promotion: last.move.promotion } : null,
     history: S.history.filter((e) => !e.pending).map(({ threatPromise, ...e }) => e),
     feed: S.feed.filter((f) => !f.pending && !f.transient),
   };
   try {
     localStorage.setItem('tabiya.game.v3', JSON.stringify(data));
   } catch {
-    /* storage full: skip saving */
+    unsaved();
   }
 }
 
@@ -1173,21 +1334,22 @@ function restoreGame() {
   } catch {
     return false;
   }
-  if (!data?.history) return false;
+  if (!Array.isArray(data?.history) || !['w', 'b'].includes(data.userColor)) return false;
   const c = new Chess();
-  for (const e of data.history) if (!safeMove(c, e.san)) return false;
+  for (const e of data.history) if (!e || !safeMove(c, e.san)) return false;
   S.chess = c;
   S.rating = clampRating(data.rating);
   S.gameId = data.gameId || newGameId();
   V = voice(S.rating);
   S.userColor = data.userColor;
-  S.history = data.history;
-  S.retried = data.retried || [];
-  S.from = data.from || 0;
+  S.history = data.history.map((e) => ({ ...e, explanation: safeHTML(e.explanation) }));
+  S.retried = Array.isArray(data.retried) ? data.retried : [];
+  S.from = Number(data.from) || 0;
+  S.lesson = /^[a-h][1-8]$/.test(data.lesson) ? data.lesson : null;
   S.chair = data.chair || null;
   S.mind = data.mind || { asked: 0, hits: 0, last: 0 };
-  S.helped = data.helped || [];
-  S.feed = data.feed || [];
+  S.helped = Array.isArray(data.helped) ? data.helped : [];
+  S.feed = (Array.isArray(data.feed) ? data.feed : []).filter((f) => f && Number.isInteger(f.id)).map((f) => ({ ...f, html: safeHTML(f.html), mood: /^\w+$/.test(f.mood) ? f.mood : 'neutral' }));
   feedId = S.feed.reduce((m, f) => Math.max(m, f.id || 0), 0);
   S.evalScore = data.evalScore || { cp: 20 };
   S.started = true;
@@ -1195,13 +1357,16 @@ function restoreGame() {
   board.setOrientation(S.userColor);
   renderCoachCard();
   setMood('happy');
-  pushFeed({ kind: 'note', mood: 'happy', transient: true, html: '<p>Picked up the game where you left off.</p>' });
+  S.feed.push({ id: ++feedId, kind: 'note', mood: 'happy', transient: true, html: '<p>Picked up the game where you left off.</p>' });
+  renderFeed();
   setActions([]);
   refreshBoard();
   if (gameOverCheck()) return true;
   const last = S.history[S.history.length - 1];
-  if (S.chess.turn() === S.userColor) userTurn();
-  else if (last?.by === 'user' && BAD.has(last.cls) && settings.pause) pauseOnMistake(last);
+  if (S.chess.turn() === S.userColor) {
+    userTurn();
+    if (data.now && S.phase === 'user') userMove(data.now, false);
+  } else if (last?.by === 'user' && BAD.has(last.cls) && settings.pause) pauseOnMistake(last);
   else botTurn();
   return true;
 }
@@ -1209,10 +1374,10 @@ function restoreGame() {
 // ================================================================ history and progress
 function recordGame() {
   if (S.mode !== 'game' || !S.result || !S.history.some((e, i) => e.by === 'user' && i >= S.from)) return;
-  if (asked.lesson && (S.history.length >= 20 || S.result.result !== 'lose')) {
-    const course = finishLesson(asked.lesson);
+  if (S.lesson && (S.history.length >= 20 || S.result.result !== 'lose')) {
+    const course = finishLesson(S.lesson);
     dress(course.done, course.crown);
-    pushFeed({ kind: 'note', mood: 'wow', html: `<p><b>${asked.lesson} is yours.</b> <a href="./">Back to the board</a></p>` });
+    pushFeed({ kind: 'note', mood: 'wow', html: `<p><b>${S.lesson} is yours.</b> <a href="./">Back to the board</a></p>` });
   }
   try {
     const you = stats('user');
@@ -1294,7 +1459,7 @@ function gameRow(g) {
   const [letter, word] = RESULT_INFO[g.result] || RESULT_INFO.draw;
   return `<button class="game-row" data-id="${esc(g.id)}" title="Review this game">
         <span class="res ${g.result}" aria-label="${word}">${letter}</span>
-        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${g.chair ? (g.chair === 'mine' ? 'switched chairs' : 'another try') : esc(g.reason || '')}</small></span>
+        <span class="gmain"><b>${esc(g.opening || 'Unnamed opening')}</b><small>${fmtDate(g.played || g.date)} · ${rival(g)} · ${g.userColor === 'w' ? 'white' : 'black'} · ${g.chair ? (g.chair === 'mine' ? 'switched chairs' : 'another try') : esc(g.reason || '')}</small></span>
         <span class="gacc">${fmtAcc(g.acc)}<small>accuracy</small></span>
       </button>`;
 }
@@ -1372,7 +1537,7 @@ function openImport() {
     if (!text.trim()) return void ($('imp-note').textContent = '');
     try {
       game = readPGN(text);
-      $('imp-note').textContent = `${Math.ceil(game.moves.length / 2)} moves. Which side were you?`;
+      $('imp-note').textContent = `${Math.ceil(game.moves.length / 2)} ${game.moves.length < 3 ? 'move' : 'moves'}. Which side were you?`;
       $('imp-w').textContent = `White: ${game.white}`;
       $('imp-b').textContent = `Black: ${game.black}`;
       $('imp-sides').classList.remove('hidden');
@@ -1400,6 +1565,7 @@ function openImport() {
     $('imp-text').value = await f.text();
     read();
   };
+  importByName((g) => { $('imp-text').value = g.pgn; read(); if (game) { side(g.color); $('imp-go').click(); } });
   $('imp-open').onclick = () => $('imp-file').click();
   const put = (text) => { $('imp-text').value = text; read(); };
   $('imp-paste').onclick = async () => {
@@ -1430,7 +1596,7 @@ function openImport() {
       keepLevel();
       importing = null;
       $('import').classList.add('hidden');
-      openReplay(out.rec, out.notes);
+      openReplay(out.rec, out.notes, out.history);
     } catch (e) {
       console.error(e);
       importing = null;
@@ -1439,9 +1605,55 @@ function openImport() {
       $('imp-go').disabled = false;
     }
   };
-  read();
+  // A game carried over from chess by post.
+  try {
+    const b = JSON.parse(sessionStorage.getItem('tabiya.bring') || 'null');
+    sessionStorage.removeItem('tabiya.bring');
+    if (b?.pgn) { $('imp-text').value = b.pgn; read(); if (game) side(b.color === 'b' ? 'b' : 'w'); }
+  } catch { /* nothing carried over */ }
+  if (!game) read();
   $('import').classList.remove('hidden');
-  if (matchMedia('(hover: hover)').matches) $('imp-text').focus();
+  if (matchMedia('(hover: hover)').matches) $(game ? 'imp-go' : 'imp-name').focus();
+}
+
+/** Your latest games straight from Lichess or Chess.com. The request goes from this browser to them, nothing passes through us. */
+function importByName(choose) {
+  let from = settings.who?.site === 'chesscom' ? 'chesscom' : 'lichess';
+  let run = 0;
+  const pick = (v) => {
+    from = v;
+    for (const b of $('imp-site').children) b.classList.toggle('sel', b.dataset.v === v);
+  };
+  for (const b of $('imp-site').children) b.onclick = () => pick(b.dataset.v);
+  pick(from);
+  $('imp-name').value = typeof settings.who?.name === 'string' ? settings.who.name.slice(0, 30) : '';
+  $('imp-found').innerHTML = '';
+  $('imp-who-note').textContent = '';
+  $('imp-who').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('imp-name').value.trim();
+    if (!name || importing) return $('imp-name').focus();
+    const me = ++run;
+    const say = (t) => { $('imp-who-note').textContent = t; };
+    say('Asking for your games…');
+    $('imp-found').innerHTML = '';
+    try {
+      const { fetchGames } = await import('./accounts.js');
+      const games = await fetchGames(from, name, 10);
+      if (me !== run) return;
+      say('Pick one and I will go through it.');
+      settings.who = { site: from, name };
+      saveSettings();
+      const res = (g) => (g.result === '1/2-1/2' ? 'draw' : !g.result ? 'open' : (g.result === '1-0') === (g.color === 'w') ? 'win' : 'lose');
+      $('imp-found').innerHTML = games.map((g) => {
+        const [letter, word] = RESULT_INFO[res(g)] || RESULT_INFO.draw;
+        return `<button class="game-row" type="button"><span class="res ${res(g)}" aria-label="${word}">${letter}</span><span class="gmain"><b>${esc(g.color === 'w' ? g.black : g.white)}</b><small>${fmtDate(g.date)} · ${g.color === 'w' ? 'white' : 'black'} · ${g.speed} · ${Math.ceil(g.moves.length / 2)} moves</small></span></button>`;
+      }).join('');
+      $('imp-found').querySelectorAll('.game-row').forEach((b, i) => (b.onclick = () => { if (!importing) choose(games[i]); }));
+    } catch (err) {
+      if (me === run) say(err.message);
+    }
+  };
 }
 
 function closeImport() {
@@ -1474,6 +1686,7 @@ function canLeaveGame() {
 
 /** Stops whatever is running and sets the live game aside, untouched. */
 function parkGame() {
+  leaveBranch();
   S.gen++;
   analyzer.cancelAll();
   if (S.mode !== 'game') return; // already parked: just switching between replay and training
@@ -1483,7 +1696,7 @@ function parkGame() {
   parked = {
     chess: S.chess, userColor: S.userColor, rating: S.rating, history: S.history, feed: S.feed, evalScore: S.evalScore,
     started: S.started, result: S.result, phase: S.phase, arrows: S.arrows, cache: S.cache, mood: S.mood,
-    liveActions: S.liveActions, gameId: S.gameId, retried: S.retried, from: S.from, chair: S.chair, mind: S.mind, helped: S.helped, V, orientation: board.orientation,
+    liveActions: S.liveActions, gameId: S.gameId, retried: S.retried, from: S.from, chair: S.chair, mind: S.mind, helped: S.helped, lesson: S.lesson, V, orientation: board.orientation,
   };
   S.cache = new Map();
 }
@@ -1498,6 +1711,8 @@ function dropParkedGame() {
 
 /** Back to the game exactly as it was (or to the setup if there was none). */
 function unparkGame() {
+  if (elsewhere) return location.replace(location.pathname);
+  leaveBranch();
   S.gen++;
   analyzer.cancelAll();
   const g = parked;
@@ -1520,7 +1735,7 @@ function unparkGame() {
   Object.assign(S, {
     chess: g.chess, userColor: g.userColor, rating: g.rating, history: g.history, feed: g.feed, evalScore: g.evalScore,
     started: g.started, result: g.result, phase: g.phase, arrows: g.arrows, cache: g.cache, gameId: g.gameId, retried: g.retried,
-    from: g.from, chair: g.chair, mind: g.mind, helped: g.helped,
+    from: g.from, chair: g.chair, mind: g.mind, helped: g.helped, lesson: g.lesson,
   });
   V = g.V;
   board.setOrientation(g.orientation);
@@ -1539,7 +1754,7 @@ function unparkGame() {
 }
 
 // ================================================================ replay of a stored game
-function openReplay(rec, notes = null) {
+function openReplay(rec, notes = null, full = null) {
   if (!canLeaveGame()) return;
   const c = new Chess();
   const hist = [];
@@ -1553,7 +1768,8 @@ function openReplay(rec, notes = null) {
       fenBefore, fenAfter: c.fen(), move: { ...m }, cls: rec.cls?.[i] || null, evalAfter: rec.ev?.[i] || null,
     };
     const mk = rec.mistakes?.find((x) => x.ply === i);
-    if (mk) entry.pre = { lines: [{ move: mk.best, pv: mk.pv }] };
+    if (full?.[i]?.pre) entry.pre = full[i].pre;
+    else if (mk) entry.pre = { lines: [{ move: mk.best, pv: mk.pv }] };
     hist.push(entry);
   }
   $('progress').classList.add('hidden');
@@ -1570,11 +1786,13 @@ function openReplay(rec, notes = null) {
   board.setOrientation(rec.userColor);
   board.setMarks([]);
   renderCoachCard();
-  const [, word] = RESULT_INFO[rec.result] || RESULT_INFO.draw;
+  const second = badPlies().length;
   setMood(rec.result === 'win' ? 'wow' : rec.result === 'lose' ? 'smug' : 'neutral', 'Replaying a game');
   pushFeed({
     kind: 'note', mood: 'happy',
-    html: `<p><b>Replay: ${word.toLowerCase()}</b>, ${esc(rec.reason || '')}. ${fmtDate(rec.date)}, you played ${rec.userColor === 'w' ? 'white' : 'black'} against ${rival(rec)}${rec.opening ? ` in the <i>${esc(rec.opening)}</i>` : ''}.</p><p class="muted">Step through it with ← and → or the move list. ${notes ? 'I went through every move of yours. I talk as your opponent here, so "I" means them. The mistakes are now in your practice.' : rec.mistakes?.length ? 'Click a moment below to jump to it.' : 'No big mistakes in this one.'}</p>`,
+    html: `<p><b>${{ win: 'You won', lose: 'You lost', draw: 'A draw' }[rec.result] || 'Unfinished'}</b> with ${rec.userColor === 'w' ? 'White' : 'Black'} against ${rival(rec)}, ${fmtDate(rec.played || rec.date)}.${rec.opening ? ` It was the <i>${esc(rec.opening)}</i>.` : ''}</p>
+      <p>${second ? `${second === 1 ? 'One move is' : `${second} moves are`} worth a second look.` : 'No big mistakes in this one.'}${rec.mistakes?.length ? ' What went wrong waits in <a href="learn.html#practice">Practice</a> too.' : ''}${notes ? ' I talk as your opponent here, so "I" means them.' : ''}</p>
+      <p class="muted">Step through with the arrows, or move a piece at any point to try your own idea.</p>`,
   });
   if (!rec.from) pushFeed({ kind: 'note', mood: 'think', html: ratingHTML(rec) });
   for (const [ply, note] of notes || []) {
@@ -1702,7 +1920,7 @@ async function trainMove(mv, animate) {
   trainRender(animate ? animFor(move) : []);
   updateTools();
   setMood('think');
-  setStatus('Checking your move', true);
+  working('Checking your move');
 
   // Correct if it is the engine's move, or if a quick check says it loses less than 3% win chance.
   let ok = false;
@@ -1813,7 +2031,6 @@ function openSetup() {
   };
   slider.value = settings.rating;
   slider.oninput = sync;
-  $('r-presets').innerHTML = PRESETS.map((p) => `<button class="chip" data-v="${p}">${ratingLabel(p)}</button>`).join('');
   $('r-presets').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { slider.value = c.dataset.v; sync(); }));
   sync();
   segment('color-seg', 'color', String, null, draft);
@@ -1821,6 +2038,11 @@ function openSetup() {
   $('opt-pause').checked = settings.pause;
   $('opt-threats').checked = settings.threats;
   $('opt-mind').checked = settings.mind || asked.mind;
+  const live = parked || S;
+  const midGame = live.started && live.phase !== 'over' && live.history.some((e, i) => e.by === 'user' && i >= live.from);
+  $('setup-leave').classList.toggle('hidden', !midGame);
+  $('setup-cancel').textContent = midGame ? 'Keep playing' : 'Cancel';
+  $('setup-start').textContent = midGame ? 'Drop it, start new' : 'Start game';
   $('setup-cancel').classList.toggle('hidden', !S.started);
   $('setup-progress').classList.toggle('hidden', S.started || !loadHistory().length);
   $('setup').classList.remove('hidden');
@@ -1885,7 +2107,16 @@ function setupUI() {
   $('btn-look').onclick = openLook;
   $('look-close').onclick = () => $('look').classList.add('hidden');
   $('setup-cancel').onclick = () => $('setup').classList.add('hidden');
-  $('setup-start').onclick = () => {
+  $('engine-retry').onclick = loadEngines;
+  $('setup-start').onclick = async () => {
+    // It failed before: no game without it, but this is a good moment to try again.
+    if (!engines) {
+      const label = $('setup-start').textContent;
+      $('setup-start').textContent = 'Loading Stockfish…';
+      const ok = await loadEngines();
+      $('setup-start').textContent = label;
+      if (!ok || $('setup').classList.contains('hidden')) return;
+    }
     Object.assign(settings, draft);
     settings.pause = $('opt-pause').checked;
     settings.threats = $('opt-threats').checked;
@@ -1906,6 +2137,7 @@ function setupUI() {
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('sel', x === t));
     $('feed').classList.toggle('hidden', t.dataset.tab !== 'feed');
     $('sheet').classList.toggle('hidden', t.dataset.tab !== 'sheet');
+    renderSheet();
   }));
   $('btn-hint').onclick = () => (S.mode === 'train' ? trainHint() : hint());
   $('btn-ask').onclick = ask;
@@ -1922,6 +2154,10 @@ function setupUI() {
   $('setup-progress').onclick = () => { $('setup').classList.add('hidden'); openProgress(); };
   $('btn-undo').onclick = takeback;
   $('btn-flip').onclick = () => { board.setOrientation(other(board.orientation)); refreshBoard(); };
+  $('step-first').onclick = () => enterView(-1);
+  $('step-back').onclick = () => navStep(-1);
+  $('step-next').onclick = () => navStep(1);
+  $('step-last').onclick = () => { leaveBranch(); if (S.view !== null) exitView(); };
   $('btn-pgn').onclick = copyPGN;
   $('btn-resign').onclick = () => {
     if (!S.started || ['over', 'idle'].includes(S.phase) || S.mode !== 'game') return;
@@ -1949,18 +2185,18 @@ function setupUI() {
       if (e.key === 'Escape') document.querySelectorAll('.modal').forEach((m) => (S.started || m.id !== 'setup') && m.classList.add('hidden'));
       return;
     }
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own shortcuts
     if (e.key === 'ArrowLeft') navStep(-1);
     else if (e.key === 'ArrowRight') navStep(1);
     else if (e.key.toLowerCase() === 'h') $('btn-hint').click();
     else if (e.key.toLowerCase() === 'f') $('btn-flip').click();
   });
-  new ResizeObserver(() => drawGraph()).observe($('graph'));
+  new ResizeObserver(([e]) => {
+    graphWidth = e.contentRect.width || 300;
+    drawGraph();
+  }).observe($('graph'));
   updateTools();
-  renderFeed();
-  renderSheet();
   renderPlayers();
-  renderCoachCard();
-  drawGraph();
 }
 
 boot();

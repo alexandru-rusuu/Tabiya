@@ -75,7 +75,7 @@ const L = [
     ask(w('4k3/8/8/3pP3/8/8/8/4K3'), 'You waited a move. Can you still take it?', ['Yes', 'No, the chance is gone'], 1, 'It is now or never.')],
     'Now or never.'],
   ['Promotion', 'A pawn that reaches the far side becomes a queen, rook, bishop or knight. This is the whole reason I get up in the morning.', [
-    move(w('8/P5k1/8/8/8/8/8/K7'), 'a8=Q', 'Make a queen.', '', ANY), run(w('8/3q1P1k/8/8/8/8/PP6/K7'), 'f8=N+ Kg8 Nxd7', 'A queen would be fine. A **knight** is better. Why?', 'Check to the king and an attack on the queen, in one move.')],
+    move(w('8/P5k1/8/8/8/8/8/K7'), 'a8=Q', 'Make a queen.', '', ANY), run(w('8/3q1P1k/8/8/8/8/PP6/K7'), 'f8=N+ Kg8 Nxd7', 'Make a queen and Black mates you on d1. What else can a pawn become?', 'Check to the king and an attack on the queen, in one move.')],
     'Almost always a queen. Almost.'],
   ['What things are worth', 'Pawn 1, knight 3, bishop 3, rook 5, queen 9. The king has no price. These are not rules, just a good way to know if a trade smells.', [
     move(w('6k1/5ppp/8/2n1q3/3P4/8/5PPP/6K1'), 'dxe5', 'Your pawn can take the knight or the queen.'),
@@ -84,7 +84,7 @@ const L = [
     '1, 3, 3, 5, 9.'],
   ['Draws', 'Not every game has a winner. Stalemate you know. You can also agree to it, repeat the same position three times, or go fifty moves without a capture or a pawn move.', [
     ask(w('8/8/4k3/8/8/3KB3/8/8'), 'King and bishop against king. Can White win?', ['Yes, slowly', 'No, it is a draw'], 1, 'A lone bishop can never give mate. Same for a lone knight.'),
-    ask(w('6k1/5ppp/8/8/8/8/q4PPP/4Q1K1'), 'You are losing badly, but you can give check forever. What happens?', ['You lose anyway', 'The position repeats and it is a draw'], 1, 'It is called perpetual check, and it has saved many bad afternoons.')],
+    ask(w('6k1/6p1/8/7Q/8/8/rr6/6K1'), 'You are losing badly, but you can give check forever. What happens?', ['You lose anyway', 'The position repeats and it is a draw'], 1, 'It is called perpetual check, and it has saved many bad afternoons.')],
     'A draw from a lost position feels like a win.'],
   ['Your first game', 'You know every rule now. I will play very gently and tell you what I think of each move. Losing is fine. I have lost a great many games, usually to a rook.', [game(400)],
     'Nobody learns chess by reading about it.'],
@@ -92,16 +92,16 @@ const L = [
   ['Free pieces', 'Before you think of anything clever, look for something nobody is guarding. Beginners\' games are decided by this, and quite a few of the others.', [theme('free', 4, 'One piece is not protected.')],
     'Loose pieces get taken.'],
   ['Counting', 'A piece is attacked twice and guarded once? Then you can win it. Count attackers, count defenders, and check who has to take first.', [
-    ask(w('4k3/2p5/3p4/8/8/3R4/3R4/4K3'), 'Two rooks attack d6, one pawn guards it. Take?', ['Yes, two against one', 'No, a rook for a pawn is a bad trade'], 1, 'You would win a pawn and lose a rook. Count, but look at prices too.'),
+    ask(w('4k2r/2p2ppp/3p4/8/8/3R4/3R1PPP/4K3'), 'Two rooks attack d6, one pawn guards it. Take?', ['Yes, two against one', 'No, a rook costs more than two pawns'], 1, 'You would win two pawns and lose a rook. Count, but look at prices too.'),
     run(w('3r2k1/5ppp/3n4/8/8/3R4/3R2PP/6K1'), 'Rxd6 Rxd6 Rxd6', 'Two attackers, one defender, and this time the price is right.', '', ANY)],
     'Count first, then look at the price.'],
   ['Protecting', 'When something is attacked you can move it, guard it, block the line, or hit back harder. Guard with the cheapest piece you have, which is usually one of us.', [
-    move(w('4r1k1/5ppp/8/4N3/8/8/3P1PPP/6K1'), 'f4 d4', 'Protect the knight with a pawn.', 'Now it stands there like a rock.', ANY),
-    ask(w('4r1k1/5ppp/8/4N3/5P2/8/3P2PP/6K1'), 'Would Black take it now?', ['Yes', 'No, a rook for a knight loses out'], 1, 'Five for three. Let them.')],
+    move(w('4r1k1/pp5p/8/4N3/8/8/PP1P1PPP/6K1'), 'f4 d4', 'Protect the knight with a pawn.', 'Now it stands there like a rock.', ANY),
+    ask(w('4r1k1/pp5p/8/4N3/5P2/8/PP1P2PP/6K1'), 'Would Black take it now?', ['Yes', 'No, a rook for a knight loses out'], 1, 'Five for three. Let them.')],
     'Pawns are the best bodyguards.'],
   ['What do they want?', 'After every move your opponent makes, ask one question: what are they threatening? Do this and you will already beat most people you know.', [
     ask('r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3', 'You are Black. What does White threaten?', ['Qxf7, checkmate', 'Bb5, a pin', 'Nothing much'], 0, 'Queen and bishop both look at f7.'),
-    move('r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3', 'g6 Qe7 Qf6', 'Stop it.', 'g6 is the nicest: it also chases the queen.', ANY)],
+    move('r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3', 'g6 Qe7 Qf6 Nh6', 'Stop it.', 'g6 is the nicest: it also chases the queen.', ANY)],
     'Ask it every single move.'],
   ['Checks, captures, threats', 'Not sure what to do? Look at every check. Then every capture. Then every threat. In that order, because those are the moves your opponent has to answer.', [theme('mix', 5, 'Checks first, then captures, then threats.')],
     'Loud moves first.'],
@@ -138,10 +138,10 @@ const L = [
     run(w('r3k3/8/8/3N4/8/8/PP6/4K3'), 'Nc7+ Kd7 Nxa8', 'King and rook. Hit both.'), theme('nfork', 4, 'Where does the knight hit two things?')],
     'Two targets, one hop.'],
   ['Everybody forks', 'Queens, rooks, bishops, even kings can fork. When a pawn does it, it is rude, and I am proud.', [
-    move(w('6k1/8/2n1b3/8/3P4/8/8/6K1'), 'd5', 'Make me proud.'), theme('fork', 4, 'Attack two things at once.')],
+    move(w('6k1/pp3ppp/2n1b3/8/3PP3/8/PP3PPP/4R1K1'), 'd5', 'Make me proud.'), theme('fork', 4, 'Attack two things at once.')],
     'Any piece can do it.'],
   ['The pin', 'A piece that cannot move, because something more valuable stands behind it. It is stuck there. So attack it again.', [
-    move(w('4k3/8/8/4q3/8/8/8/R4K2'), 'Re1', 'The queen stands in front of her king.'), theme('pin', 4, 'Use a pin, or make one.')],
+    move(w('4k3/5ppp/8/4q3/8/8/PP3PPP/R4K2'), 'Re1', 'The queen stands in front of her king.'), theme('pin', 4, 'Use a pin, or make one.')],
     'Pinned pieces do not defend.'],
   ['The skewer', 'A pin turned around: the big one is in front. He steps aside and you take what was hiding behind.', [
     run(w('8/8/8/3k3q/8/8/8/R5K1'), 'Ra5+ Kd4 Rxh5', 'Check, and see what is behind him.'), theme('skewer', 3, 'Big piece in front, small one behind.')],
@@ -153,10 +153,10 @@ const L = [
     run('rnb1kb1r/pp3ppp/2p5/4q3/4n3/3Q4/PPPB1PPP/2KR1BNR w kq - 0 1', 'Qd8+ Kxd8 Bg5+ Kc7 Bd8#', 'Richard Réti played this in Vienna in 1910. Start by giving away the queen.', 'Two pieces, two checks, no answer.')],
     'Against a double check only the king can move.'],
   ['Remove the guard', 'If a piece is only safe because of its bodyguard, deal with the bodyguard.', [
-    move(w('6k1/5ppp/p1n5/1B6/3b4/8/3R1PPP/6K1'), 'Bxc6', 'The bishop on d4 has one protector.', 'Now the bishop hangs.', ANY), theme('removeDefender', 4, 'Who is guarding it? Take that one.')],
+    move(w('6k1/1p3ppp/p1n5/1B6/3b4/8/3R1PPP/6K1'), 'Bxc6', 'The bishop on d4 has one protector.', 'Now the bishop hangs.', ANY), theme('removeDefender', 4, 'Who is guarding it? Take that one.')],
     'Ask what the defender is doing.'],
   ['Trapped', 'Some pieces walk in and cannot walk out. You do not have to take them right away. Close the door first.', [
-    move(w('4k3/5ppp/8/8/8/2P5/bP3PPP/2K5'), 'b3', 'The bishop took a pawn on a2. It should not have.', 'Even Bobby Fischer lost a bishop like this, in a world championship.', ANY), theme('trap', 3, 'It has no safe square left.')],
+    move(w('4k3/5ppp/8/8/8/8/bPP2PPP/2K5'), 'b3', 'The bishop took a pawn on a2. It should not have.', 'Even Bobby Fischer lost a bishop like this, in a world championship.'), theme('trap', 3, 'It has no safe square left.')],
     'Before you go in, know how you get out.'],
   // ---------------------------------------------------------------- 6
   ['The centre', 'Pieces in the middle go everywhere, pieces at the edge go nowhere. So start with a centre pawn. e4 or d4, both are good, stop worrying.', [
@@ -201,7 +201,7 @@ const L = [
     ask(b('4k3/7R/1r6/3KP3/8/8/8/8'), 'White\'s pawn has not moved to e6 yet. What does your rook do?', ['Stay on the sixth row', 'Give checks now', 'Trade rooks'], 0, 'While the rook is there, the white king has no way in.'), play(b('4k3/7R/1r6/3KP3/8/8/8/8'), 'hold', 'Hold for twelve moves.', 12)],
     'Wait on the row, then check from behind.'],
   ['Rook behind the pawn', 'A rook belongs behind a passed pawn, yours or theirs. With every step the pawn takes, your rook gets more room and the other rook gets less.', [
-    move(w('r7/5k2/8/P7/8/8/6K1/1R6'), 'Ra1', 'Put the rook where it belongs.', 'Black\'s rook is now a babysitter.', ANY)],
+    move(w('r7/5kpp/8/P7/8/8/5PPP/1R4K1'), 'Ra1', 'Put the rook where it belongs.', 'Black\'s rook is now a babysitter.', ANY)],
     'Behind. Always behind.'],
   ['Breakthrough', 'Three pawns against three, no kings nearby. It looks blocked. It is not, if two of us are willing to go first.', [
     run(w('7k/ppp5/8/PPP5/8/8/8/7K'), 'b6 axb6 c6 bxc6 a6', 'Start in the middle.', 'Nothing can stop the last one. We remember the other two.', ANY)],
@@ -217,13 +217,13 @@ const L = [
     ask(w('6k1/pp3ppp/4p3/3pP3/3P1P2/2P5/1B1N2PP/6K1'), 'Which of White\'s pieces would you happily trade?', ['The knight on d2', 'The bishop on b2'], 1, 'Locked behind c3, d4 and e5, all dark like him.')],
     'Pawns on one colour, bishop on the other.'],
   ['Our side of the story', 'Pawns cannot go back, so every pawn move is a decision you live with. Doubled and lonely pawns need looking after, and the pieces doing that are not attacking.', [
-    tap(w('6k1/p4ppp/2p5/2p5/8/4P3/PP3PPP/6K1'), 'c5 c6', 'Tap Black\'s doubled pawns.', 'They cannot protect each other.'), ask(w('6k1/pp3ppp/8/3p4/8/2N5/PP3PPP/6K1'), 'The d5 pawn has no pawns beside it. Where should White\'s blocker stand?', ['Right in front, on d4', 'Behind it', 'It does not matter'], 0, 'In front of a lonely pawn is the safest square on the board.')],
+    tap(w('6k1/p4ppp/2p5/2p5/8/4P3/PP3PPP/6K1'), 'c5 c6', 'Tap Black\'s doubled pawns.', 'They cannot protect each other.'), ask(w('6k1/pp3ppp/5n2/3p4/8/2N5/PP3PPP/6K1'), 'The d5 pawn has no pawns beside it. Where should White\'s blocker stand?', ['Right in front, on d4', 'Behind it', 'It does not matter'], 0, 'In front of a lonely pawn is the safest square on the board.')],
     'Think twice before you push one of us.'],
   ['Giving things away on purpose', 'Sometimes you give a piece because what you get is worth more: the enemy king. Do not do it for style. Do it because you counted.', [theme('sac', 4, 'Give something, get more.')],
     'If you can count it, it is not a gamble.'],
   ['Going for the king', 'Count the attackers near the enemy king and the defenders. If you have more, open lines. If you do not, bring more first.', [theme('mate2', 4, 'He is in trouble. Two moves.'), theme('mate3', 2, 'Three moves. Slowly.')],
     'Bring one more piece than you think you need.'],
-  ['Winning a won game', 'The hardest thing in chess. When you are ahead, trade pieces, keep it simple, and do not stop asking what they want.', [play(w('6k1/5ppp/8/8/8/8/5PPP/3RR1K1'), 'mate', 'Black has only pawns. Do not relax. Mate him.')],
+  ['Winning a won game', 'The hardest thing in chess. When you are ahead, trade pieces, keep it simple, and do not stop asking what they want.', [play(w('6k1/5pp1/7p/8/8/8/5PPP/3RR1K1'), 'mate', 'Black has only pawns. Do not relax. Mate him.')],
     'Ahead? Trade pieces, not pawns.'],
   ['The last square', 'You started on a1 not knowing how a rook moves. One more game, and I will not be gentle. Win, lose or draw, you know what happens to a pawn who gets this far.', [game(1200)],
     'See you on the other side.'],

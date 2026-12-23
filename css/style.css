@@ -19,7 +19,7 @@
   --paper-ink: #10231b;
   --shadow: none;
   --r: 2px;
-  --board: min(calc(100dvh - 300px), calc(100vw - 500px), 760px);
+  --board: min(calc(100dvh - 300px), calc(100vw - 500px), 1000px);
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
@@ -73,14 +73,13 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   position: sticky; top: 0; z-index: 30;
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; letter-spacing: -.01em; }
-.brand .mark { width: 38px; height: 38px; border-radius: 2px; background: var(--teal); overflow: hidden; display: block; }
-.brand .mark svg { width: 100%; height: 100%; display: block; }
+.brand .mark { width: 42px; height: 42px; margin: 0 5px 0 4px; display: block; }
 .top-nav { display: flex; gap: 8px; }
 
 /* ---------------------------------------------------------------- layout */
 .app {
   display: grid; grid-template-columns: auto minmax(320px, 420px); gap: 24px;
-  justify-content: center; align-items: start; padding: 12px max(16px, 2vw) 20px; max-width: 1280px; margin: 0 auto;
+  justify-content: center; align-items: start; padding: 12px max(16px, 2vw) 20px; max-width: 1520px; margin: 0 auto;
 }
 .stage { display: flex; flex-direction: column; gap: 6px; width: var(--board); }
 .side {
@@ -91,7 +90,6 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   :root { --board: min(calc(100vw - 32px), 640px); }
   .app { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .side { height: auto; position: static; width: 100%; max-width: 640px; }
-  .panel { height: min(52dvh, 460px); }
   .top .btn span { display: none; }
   /* On phones the commentary sits right under the board; the graph comes last. */
   .app { gap: 8px; padding-top: 8px; }
@@ -102,13 +100,26 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   #player-bottom { order: 3; }
   .side { order: 4; width: var(--board); gap: 8px; }
   .side .actions { order: -1; } /* the next step sits right under the board */
+  .stepper { order: 3; width: var(--board); }
   .meter-card { order: 5; }
+}
+/* Stepping through a finished game. */
+.stepper { display: none; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.stepping .stepper { display: grid; }
+.stepper .btn { justify-content: center; min-height: 44px; padding: 0; }
+.stepper .ico { fill: currentColor; }
+/* A phone on its side, or a page zoomed far in: the board and the words next to each other. */
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 960px) {
+  :root { --board: max(220px, calc(100dvh - 76px)); }
+  .app { grid-template-columns: var(--board) minmax(0, 1fr); align-items: start; gap: 12px; }
+  .stage { display: flex; }
+  .stage .player { display: none; }
+  .side { width: auto; max-width: none; }
 }
 
 /* ---------------------------------------------------------------- players */
 .player { display: flex; align-items: center; gap: 10px; min-height: 40px; }
-.player .pav { width: 36px; height: 36px; border-radius: 2px; overflow: hidden; flex: none; background: var(--bg3); display: grid; place-items: center; }
-.player .pav svg { width: 100%; height: 100%; display: block; }
+.player .pav { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
 .player .pname { font-family: "Archivo", sans-serif; font-weight: 600; font-size: 15px; line-height: 1.2; }
 .player .pname small { color: var(--ink2); font-weight: 500; margin-left: 6px; font-family: "Archivo", sans-serif; }
 .player .caps { display: flex; align-items: center; height: 20px; margin-top: 2px; }
@@ -126,6 +137,8 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
   width: var(--board); height: var(--board); position: relative; user-select: none; touch-action: none;
   border-radius: 2px; overflow: hidden; box-shadow: var(--shadow);
 }
+/* The empty board until the script has built the real one, so it is there from the first paint. */
+.board:empty { background: repeating-conic-gradient(var(--sq-d) 0 25%, var(--sq-l) 0 50%) 0 0 / 25% 25%; }
 .board .grid .row { display: contents; }
 .board .grid:focus { outline: none; }
 /* Keyboard focus square: a double ring (accent + white) so it reads apart from selection and last-move fills. */
@@ -158,8 +171,10 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .coord { display: none; position: absolute; font: 700 11px/1 "Archivo", sans-serif; z-index: 1; pointer-events: none; }
 .coord.rank { top: 4px; left: 4px; }
 .coord.file { bottom: 4px; right: 5px; }
-.sq.light .coord { color: var(--sq-d); }
-.sq.dark .coord { color: var(--sq-l); }
+.sq.light .coord { color: color-mix(in srgb, var(--sq-d) 62%, #000); }
+.sq.dark .coord { color: color-mix(in srgb, var(--sq-d) 38%, #000); }
+:is(:root:not([data-board]), [data-board=mat], [data-board=ardezie], [data-board=cires], [data-board=noapte]) .sq.dark .coord { color: color-mix(in srgb, var(--sq-l) 70%, #fff); }
+[data-board=noapte] .sq.light .coord { color: #fff; }
 .fx-piece { position: absolute; width: 12.5%; height: 12.5%; z-index: 4; pointer-events: none; }
 .fx-piece img { width: 100%; height: 100%; }
 .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; }
@@ -198,9 +213,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 
 /* ---------------------------------------------------------------- coach */
 .coach { display: flex; align-items: center; gap: 14px; background: var(--teal); color: light-dark(#fff, #10231b); border-radius: var(--r); padding: 12px 16px 12px 12px; }
-.coach-portrait { width: 84px; height: 84px; flex: none; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
-.coach-portrait svg { width: 100%; height: 100%; display: block; }
-@keyframes bob { 50% { transform: translateY(2px); } }
+.coach-portrait { width: 98px; height: 98px; margin: -12px 8px -12px 4px; flex: none; align-self: flex-end; }
 .coach-name { font-weight: 700; font-size: 20px; display: flex; align-items: center; gap: 8px; }
 .rating-chip { font-size: 13px; padding: 3px 10px; border-radius: 2px; background: var(--accent); color: var(--accent-ink); }
 .coach-tier { font-size: 13px; opacity: .85; }
@@ -209,12 +222,16 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .coach-status .dots span:nth-child(2) { animation-delay: .15s; }
 .coach-status .dots span:nth-child(3) { animation-delay: .3s; }
 @keyframes blink { 50% { opacity: .25; } }
-/* Tabiya: the picture leans towards the pointer (life.js sets --lx/--ly) and blinks. */
-.face .pic { transform: translate(calc(var(--lx, 0px) * 5), calc(var(--ly, 0px) * 5)) scale(1.04); transform-origin: 512px 512px; transition: transform .25s ease-out; }
-.face .blink { opacity: 0; }
-.alive .face .blink { animation: blink-eyes 5.2s infinite; }
+/* Tabiya has no background and stands on the lower edge of the box; hair may stick out on the other three sides.
+   life.js lays a canvas over the still picture and moves it. */
+.face { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; clip-path: inset(-45% -45% 0); }
+.face.small { clip-path: none; }
+.face svg { position: relative; z-index: 1; display: block; width: 100%; height: 100%; overflow: visible; }
+.face canvas { position: absolute; max-width: none; pointer-events: none; }
+.face.live .pic { visibility: hidden; }
+.alive .face:not(.small, .live, .still) .pic { animation: turn-up .2s 1.6s both; }
+@keyframes turn-up { from { opacity: 0; } }
 .alive .face .zz { animation: snore 2.6s ease-in-out infinite; }
-@keyframes blink-eyes { 0%, 95.5%, 98.5%, 100% { opacity: 0; } 96.2%, 97.8% { opacity: 1; } }
 @keyframes snore { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 
 /* ---------------------------------------------------------------- tabs and feed */
@@ -225,8 +242,8 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .feed, .sheet { flex: 1; overflow-y: auto; padding: 14px; scroll-behavior: smooth; }
 .msg { display: flex; gap: 10px; margin-bottom: 14px; animation: rise .3s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-.msg .mav { width: 34px; height: 34px; border-radius: 2px; overflow: hidden; flex: none; background: var(--bg3); }
-.msg .mav svg, .msg .mav img { width: 100%; height: 100%; display: block; }
+.msg .mav { width: 38px; height: 38px; flex: none; }
+.msg .mav img { height: 100%; margin: 0 -3px; display: block; }
 .msg .mbody {
   flex: 1; background: var(--paper); color: var(--paper-ink); border-radius: 2px; padding: 10px 14px;
   font-size: 14.5px; line-height: 1.55; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); cursor: default;
@@ -243,6 +260,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .mbody .threat { color: #b0281f; font-weight: 600; }
 .mbody .lesson { margin-top: 9px; padding: 8px 10px; border-radius: 2px; background: rgba(228, 87, 46, .1); border-left: 3px solid var(--accent); }
 .mbody .muted { opacity: .65; }
+.msg a { color: inherit; font-weight: 600; }
 .mhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-family: "Archivo", sans-serif; font-weight: 700; font-size: 14px; }
 .mhead .tag { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 2px; color: #fff; font-size: 12px; }
 .mhead .ev { margin-left: auto; font-size: 12.5px; opacity: .65; }
@@ -250,7 +268,7 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .sheet table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .sheet td { padding: 3px 6px; }
 .sheet td.no { color: var(--ink2); width: 36px; font-variant-numeric: tabular-nums; }
-.sheet .mv { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 2px; cursor: pointer; font-weight: 600; }
+.sheet .mv { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 2px; cursor: pointer; font-weight: 600; }
 .sheet .mv:hover { background: var(--bg3); }
 .sheet .mv.active { background: var(--accent); color: var(--accent-ink); }
 .sheet .ci { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 2px; font: 800 9px/1 "Archivo", sans-serif; color: #fff; flex: none; }
@@ -264,7 +282,13 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 .voice { margin-left: auto; align-self: flex-start; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 10px; border: 1px solid currentColor; border-radius: 2px; background: transparent; color: inherit; font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .voice[aria-pressed=true] { background: #ffc21a; color: #10231b; border-color: #ffc21a; }
 .voice .ico { width: 18px; height: 18px; }
+.voice:empty, .say:empty { visibility: hidden; } /* nothing in them yet */
 #imp-text { width: 100%; box-sizing: border-box; resize: vertical; font: 15px/1.5 ui-monospace, Consolas, monospace; padding: 10px 12px; margin-top: 6px; background: var(--bg); color: var(--ink); border: 1px solid var(--ink2); border-radius: 2px; }
+.imp-who { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 8px; align-items: stretch; margin-top: 8px; }
+.imp-who .seg button { padding: 0 12px; }
+#imp-name { width: 100%; min-height: 48px; padding: 0 12px; font: 600 16px "Archivo", sans-serif; background: var(--bg); color: var(--ink); border: 1px solid var(--ink2); border-radius: 2px; }
+@media (max-width: 560px) { .imp-who { grid-template-columns: 1fr; } .imp-who .btn { justify-content: center; min-height: 48px; } }
+.setup-leave { margin: 16px 0 0; padding: 10px 12px; background: #ffc21a; color: #10231b; font-weight: 600; }
 .imp-note { min-height: 1.5em; margin: 8px 0; }
 #imp-sides button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imp-bar { height: 12px; background: var(--bg3); }
@@ -280,13 +304,15 @@ h1, h2, h3, .brand, .coach-name, .rating-big, .tab, .btn, .label { font-family: 
 
 /* ---------------------------------------------------------------- dialogs */
 .modal { position: fixed; inset: 0; z-index: 100; background: rgba(5, 15, 17, .62); display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(3px); }
-.sheet-box { background: var(--bg2); border-radius: 2px; padding: 26px; width: 620px; max-width: 100%; max-height: 94dvh; overflow-y: auto; box-shadow: var(--shadow); animation: rise .25s ease-out; }
+.sheet-box { background: var(--bg2); border-radius: 2px; padding: 26px; width: 620px; max-width: 100%; max-height: 94dvh; overflow-y: auto; box-shadow: var(--shadow); animation: lift .25s ease-out; }
+/* Without a fade: the first dialog is there from the very first frame. */
+@keyframes lift { from { transform: translateY(6px); } }
 .sheet-box h2 { margin: 0 0 4px; font-size: 28px; letter-spacing: -.02em; line-height: 1.1; }
 .sheet-box h3 { margin: 18px 0 10px; font-size: 15px; color: var(--ink2); }
 .sub { color: var(--ink2); margin: 6px 0 0; }
 .setup-hero { display: flex; gap: 18px; align-items: center; }
-.setup-face { width: 120px; height: 120px; flex: none; border-radius: 2px; background: var(--teal); overflow: hidden; }
-.setup-face svg { width: 100%; height: 100%; display: block; }
+.setup-face { width: 136px; height: 136px; margin: 0 4px 0 6px; flex: none; align-self: flex-end; }
+.setup-hero + .rating-pick { margin-top: 0; }
 .rating-pick { margin-top: 20px; padding: 18px; border-radius: 2px; background: var(--bg3); }
 .rating-big { display: flex; align-items: baseline; gap: 12px; }
 .rating-big span { font-size: 46px; font-weight: 700; letter-spacing: -.03em; line-height: 1; color: var(--accent); }
@@ -346,17 +372,17 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 
 /* ---------------------------------------------------------------- misc */
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 300; background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 2px; font-weight: 600; box-shadow: var(--shadow); }
+.toast.engine-note { top: 12px; bottom: auto; width: max-content; max-width: calc(100vw - 24px); }
 .loading { position: fixed; inset: 0; background: var(--bg); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 20px; }
-.loading-face { width: 140px; height: 140px; border-radius: 2px; background: var(--teal); overflow: hidden; animation: bob 1.6s ease-in-out infinite; }
-.loading-face svg { width: 100%; height: 100%; display: block; }
 .loading p { color: var(--ink2); max-width: 480px; text-align: center; line-height: 1.6; }
 
 /* Phone overrides that must come after the base rules */
 @media (max-width: 960px) {
   .coach { padding: 8px 12px 8px 8px; gap: 10px; }
-  .coach-portrait { width: 52px; height: 52px; border-radius: 2px; }
+  .coach-portrait { width: 66px; height: 66px; margin: -14px 2px -8px 2px; }
   .coach-name { font-size: 17px; }
   .coach-tier { display: none; }
+  .panel { flex: none; height: min(52dvh, 460px); } /* the comments scroll in here; the page keeps its length */
 }
 
 @media (prefers-reduced-motion: reduce) {

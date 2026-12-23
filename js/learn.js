@@ -1,18 +1,22 @@
 // The lesson and puzzle player: learn.html#e4, #practice, #practice/fork, #daily.
 import { Chess } from '../vendor/chess.js';
 import { Board, pieceImg, setPieceSet } from './board.js';
-import { Engine } from './engine.js';
 import { Sounds } from './sound.js';
 import { faceSVG, warmFaces, dress } from './tabiya.js';
 import './life.js';
 import * as speech from './speech.js';
-import { describe } from './explain.js';
 import { uciToObj, moveToUci } from './chesslib.js';
 import { LESSONS, RANKS, lessonAt } from './lessons.js';
-import { PUZZLES, THEMES } from './puzzles.js';
 import { load, update, finish, today, seeded, shuffle, pieceOf } from './course.js';
-import { RUN_MS, SLIP_MS, runPuzzles, newSeed, bonus, readChallenge, scrambleText, streak, clock, dailyText, share } from './games.js';
 import * as fx from './fx.js';
+import { loadHistory, puzzleList } from './history.js';
+
+// Not every lesson needs these, so they come when they are asked for (see route).
+let PUZZLES = [];
+let THEMES = [];
+let G = null; // js/games.js: Today's three and the time scramble
+const needPuzzles = async () => { if (!PUZZLES.length) ({ PUZZLES, THEMES } = await import('./puzzles.js')); };
+const needGames = async () => { [G] = await Promise.all([import('./games.js'), needPuzzles()]); };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -29,6 +33,7 @@ const sfx = new Sounds();
 sfx.enabled = prefs.sound !== false;
 let engine = null;
 const getEngine = () => (engine ||= (async () => {
+  const { Engine } = await import('./engine.js');
   const e = new Engine('vendor/stockfish/stockfish-19-lite-single.js');
   await e.init();
   return e;
@@ -104,11 +109,8 @@ function expand(lesson) {
   return out;
 }
 
-function openLesson(sq) {
-  const l = lessonAt(sq);
+function openLesson(l) {
   R = { lesson: l, title: l.title, kicker: `${l.sq} · ${RANKS[l.rank][0]}`, steps: expand(l), at: 0, clean: true };
-  $('intro').innerHTML = rich(l.intro);
-  head();
   step();
 }
 function openSet(title, kicker, steps, extra = {}) {
@@ -184,7 +186,7 @@ function startTake(s) {
 function startTap(s) {
   pos(s.fen, 'w');
   Object.assign(st, { tap: true, on: true, hit: new Set() });
-  board.el.classList.toggle('quiz', R.lesson?.sq === 'a1');
+  board.el.classList.toggle('quiz', R.lesson?.sq === 'a1' && R.at > 0); // the first one is there to be read off
   say(rich(s.ask), 'think');
   buttons([['Show me', () => { R.clean = false; board.setMarks(s.sq); pass(s.why); }]]);
 }
@@ -283,14 +285,17 @@ async function startPlay(s) {
 function choosePromotion(color) {
   return new Promise((resolve) => {
     const el = $('promo');
+    const done = (t) => { el.classList.add('hidden'); resolve(t); };
     el.innerHTML = '';
     for (const [t, name] of [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']]) {
       const x = document.createElement('button');
       x.innerHTML = pieceImg(color, t);
       x.setAttribute('aria-label', name);
-      x.onclick = () => { el.classList.add('hidden'); resolve(t); };
+      x.onclick = (e) => { e.stopPropagation(); done(t); };
       el.append(x);
     }
+    el.onclick = () => done(null);
+    el.onkeydown = (e) => { if (e.key === 'Escape') done(null); };
     el.classList.remove('hidden');
     el.firstChild.focus();
   });
@@ -300,7 +305,10 @@ async function userMove(from, to, { dragged }) {
   if (!st.on) return;
   const g = gen;
   let promotion;
-  if (C.moves({ square: from, verbose: true }).some((m) => m.to === to && m.promotion)) promotion = await choosePromotion(st.side);
+  if (C.moves({ square: from, verbose: true }).some((m) => m.to === to && m.promotion)) {
+    promotion = await choosePromotion(st.side);
+    if (!promotion && g === gen) return show(null);
+  }
   if (g !== gen || !st.on) return;
   const before = C.fen();
   const m = C.move({ from, to, promotion });
@@ -370,9 +378,13 @@ async function userMove(from, to, { dragged }) {
 }
 const sanAt = (fen, san) => moveToUci(new Chess(fen, { skipValidation: true }).move(san));
 
-function solved(s) {
+async function solved(s) {
+  st.on = false;
   if (s.t !== 'puzzle') return pass(s.why);
   const p = s.p;
+  const g = gen;
+  const { describe } = p.mate ? {} : await import('./explain.js').catch(() => ({}));
+  if (g !== gen) return;
   const clean = !st.tries && !st.hints;
   update((c) => {
     c.tried++;
@@ -381,7 +393,7 @@ function solved(s) {
   });
   R.marks?.push(clean);
   if (R.streak !== undefined) R.streak = clean ? R.streak + 1 : 0;
-  const idea = p.mate ? '' : describe(p.fen, uciToObj(p.line[0]), 'you', {}, p.line.slice(1)).text;
+  const idea = !describe ? '' : describe(p.fen, uciToObj(p.line[0]), 'you', {}, p.line.slice(1)).text;
   pass(p.mate ? 'Checkmate.' : idea ? `${idea[0].toUpperCase()}${idea.slice(1)}.` : '');
   if (R.streak > 1) $('say').insertAdjacentHTML('beforeend', `<p>${R.streak} in a row.</p>`);
 }
@@ -468,17 +480,24 @@ function dailyDone() {
     x.days[R.day] = R.clean ? 2 : 1;
     x.daily = { day: R.day, marks: R.marks, secs: Math.round((Date.now() - R.t0) / 1000) };
   });
-  const n = streak(c.days);
+  const n = G.streak(c.days);
   fx.cheer($('stage'));
   say(`<b>Done for today.</b> ${R.clean ? 'All three, first try.' : 'The ones you missed are waiting in Practice.'} New ones tomorrow.`, R.clean ? 'proud' : 'happy', 'good');
   if (n > 1) $('say').insertAdjacentHTML('beforeend', `<p><b>${n} days in a row.</b></p>`);
-  buttons([...(c.daily?.day === R.day ? [['Share the result', () => send(dailyText(c.daily, n)), true]] : []), ['Time scramble', '#scramble'], ['Back to the board', './']]);
+  buttons([...(c.daily?.day === R.day ? [['Share the result', () => send(G.dailyText(c.daily, n)), true]] : []), ['Time scramble', '#scramble'], ['Back to the board', './']]);
 }
 
 let toastT;
 async function send(text) {
-  if (await share(text) !== 'copied') return;
-  $('toast').textContent = 'Copied. Paste it to a friend.';
+  if (await G.share(text) === 'copied') toast('Copied. Paste it to a friend.');
+}
+let told = false;
+document.addEventListener('tabiya:unsaved', () => {
+  if (!told) toast('This browser won\'t let me save. Progress lasts until you close the page');
+  told = true;
+});
+function toast(text) {
+  $('toast').textContent = text;
   $('toast').classList.remove('hidden');
   clearTimeout(toastT);
   toastT = setTimeout(() => $('toast').classList.add('hidden'), 2400);
@@ -496,8 +515,8 @@ function openScramble(ch) {
   stopRun();
   gen++;
   const best = load().best;
-  const seed = ch?.seed || newSeed();
-  R = { title: 'Time scramble', kicker: 'Three minutes', steps: [], at: 0, clean: true, run: { seed, beat: ch?.beat ?? null, list: runPuzzles(seed), i: 0, score: 0, combo: 0, top: 0, missed: 0 } };
+  const seed = ch?.seed || G.newSeed();
+  R = { title: 'Time scramble', kicker: 'Three minutes', steps: [], at: 0, clean: true, run: { seed, beat: ch?.beat ?? null, list: G.runPuzzles(seed, PUZZLES), i: 0, score: 0, combo: 0, top: 0, missed: 0 } };
   st = { on: false, s: {} };
   $('intro').textContent = '';
   $('ticks').innerHTML = '';
@@ -516,7 +535,7 @@ function startRun() {
   const r = R.run;
   speech.hush();
   sfx.play('start');
-  r.ends = performance.now() + RUN_MS;
+  r.ends = performance.now() + G.RUN_MS;
   document.body.classList.add('running');
   $('run').classList.remove('hidden');
   buttons([]);
@@ -527,7 +546,7 @@ function startRun() {
 }
 function drawClock() {
   const left = R.run.ends - performance.now();
-  $('run-clock').textContent = clock(left);
+  $('run-clock').textContent = G.clock(left);
   $('run').classList.toggle('hot', left < 10000);
   if (left <= 0) runOver();
 }
@@ -554,7 +573,7 @@ async function runMove(m, g) {
   if (moveToUci(m) !== p.line[st.n] && !C.isCheckmate()) {
     r.combo = 0;
     r.missed++;
-    r.ends -= SLIP_MS;
+    r.ends -= G.SLIP_MS;
     miss(p);
     sfx.play('bad', { volume: 0.7 });
     fx.shake(board.el);
@@ -579,7 +598,7 @@ async function runMove(m, g) {
   // Each good move in a row sounds a step higher.
   sfx.play('good', { volume: 0.6, rate: 2 ** ([0, 2, 4, 7, 9, 12, 14, 16][Math.min(7, Math.floor(r.combo / 2))] / 12) });
   fx.chipsAt(board, m.to, 4 + Math.min(10, r.combo));
-  const won = bonus(r.combo);
+  const won = G.bonus(r.combo);
   if (won) { r.ends += won * 1000; fx.float($('run'), `+${won} s`); }
   const over = st.n >= p.line.length || C.isCheckmate();
   if (over) r.score++;
@@ -610,7 +629,7 @@ function runOver() {
   const line = beat === 1 ? 'You beat them. Send it back.' : beat === 0 ? 'A draw. That settles nothing.' : beat === -1 ? 'They keep the lead. Same positions, one more go?' : record ? 'A new best.' : 'Flag down. One more?';
   say(`<b class="own">${r.score} solved</b> <p>${line}</p>`, good ? 'proud' : 'wink', good ? 'good' : '');
   $('say').insertAdjacentHTML('beforeend', `<p>${r.beat === null ? `Best: ${Math.max(old, r.score)}` : `${r.score} against ${r.beat}`} · longest row of good moves: ${r.top}</p>`);
-  const challenge = ['Challenge a friend', () => send(scrambleText(r.seed, r.score))];
+  const challenge = ['Challenge a friend', () => send(G.scrambleText(r.seed, r.score))];
   // After a loss the same positions again are the fair rematch; otherwise fresh ones.
   const again = ['One more', () => openScramble(beat !== null && beat < 1 ? { seed: r.seed, beat: r.beat } : null), true];
   buttons([again, ...(r.score ? [challenge] : []), ...(r.missed ? [['See the ones I missed', '#practice/again']] : []), ['Back to the board', './']]);
@@ -625,10 +644,12 @@ function practiceMenu() {
   $('pick').classList.remove('hidden');
   const c = load();
   const again = c.missed.length;
+  const own = puzzleList(loadHistory(), {}).length;
   $('pick').innerHTML = `<h1>Practice</h1>
-    <p class="lead">${PUZZLES.length} positions from games between my own practice bots. Every one has a single winning move, checked by Stockfish.</p>
+    <p class="lead">${PUZZLES.length} positions from games between my own practice bots. Every one has a single best move, checked by Stockfish.</p>
     <a class="rush" href="#scramble"><span class="big-clock" aria-hidden="true">3:00</span><span><b>Time scramble</b><span>${c.best ? `Your best is ${c.best}.` : 'As many as you can in three minutes.'}</span></span></a>
     <ul class="themes">
+      ${own ? `<li><a href="play.html?train"><b>Mistakes from your own games</b><span>${own}</span></a></li>` : ''}
       ${again ? `<li><a href="#practice/again"><b>The ones you missed</b><span>${again}</span></a></li>` : ''}
       <li><a href="#practice/all"><b>A bit of everything</b><span>${PUZZLES.length}</span></a></li>
       ${THEMES.map(([k, name]) => [k, name, puzzlesFor(k).length]).filter((x) => x[2]).map(([k, name, n]) => `<li><a href="#practice/${k}"><b>${name}</b><span>${n}</span></a></li>`).join('')}
@@ -638,7 +659,7 @@ function practiceMenu() {
 function practise(k) {
   const missed = new Set(load().missed);
   const pool = k === 'again' ? PUZZLES.filter((p) => missed.has(pid(p))) : k === 'all' ? PUZZLES : puzzlesFor(k);
-  if (!pool.length) return (location.hash = '#practice');
+  if (!pool.length) return location.replace('#practice');
   const name = k === 'again' ? 'The ones you missed' : k === 'all' ? 'A bit of everything' : THEMES.find((t) => t[0] === k)?.[1] || 'Practice';
   if (k === 'again') return openSet(name, 'Practice', shuffle(pool, Math.random).slice(0, 10).map((p) => asStep(p)));
   let bag = [];
@@ -662,23 +683,55 @@ function daily() {
 }
 const pick2 = (a, rnd) => a[Math.floor(rnd() * a.length)];
 
-function route() {
+let routed = 0;
+async function route() {
+  const mine = ++routed;
+  gen++;
+  st = { on: false, s: {} };
+  if (R?.run?.ends && R.run.score > load().best) update((c) => { c.best = R.run.score; }); // left in the middle: it still counts
   stopRun();
+  buttons([]);
+  for (const id of ['opts', 'ticks', 'say', 'intro']) $(id).innerHTML = '';
   $('promo').classList.add('hidden');
   board.el.classList.remove('quiz');
-  const h = decodeURIComponent(location.hash.slice(1));
+  let h = location.hash.slice(1);
+  try { h = decodeURIComponent(h); } catch { h = ''; }
   scrollTo(0, 0);
   document.querySelectorAll('.site-nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href').endsWith('#practice') && !/^[a-h][1-8]$/.test(h)));
-  if (lessonAt(h)) return openLesson(h);
+  const l = lessonAt(h);
+  try {
+    if (l) {
+      // The title and the introduction don't have to wait for the puzzles.
+      R = { title: l.title, kicker: `${l.sq} · ${RANKS[l.rank][0]}` };
+      $('intro').innerHTML = rich(l.intro);
+      $('intro').classList.remove('quiet');
+      head();
+      if (l.steps.some((s) => s.t === 'theme')) await needPuzzles();
+    } else await (h === 'daily' || h.startsWith('scramble') ? needGames() : needPuzzles());
+  } catch (e) {
+    console.error(e);
+    if (mine !== routed) return;
+    R = { title: 'Not loaded', kicker: '' };
+    head();
+    // Written, not said: without a connection its recording would not come either.
+    $('say').innerHTML = 'This part did not load. Check the connection and try again.';
+    $('say').className = 'say bad';
+    $('face').innerHTML = faceSVG('worried');
+    return buttons([['Try again', () => location.reload(), true]]);
+  }
+  if (mine !== routed) return;
+  if (l) return openLesson(l);
   if (h === 'daily') return daily();
-  if (h.startsWith('scramble')) return openScramble(readChallenge(h));
+  if (h.startsWith('scramble')) return openScramble(G.readChallenge(h));
   if (h.startsWith('practice/')) return practise(h.slice(9));
   practiceMenu();
 }
 addEventListener('hashchange', route);
 const course = load();
 dress(course.done, course.crown);
-warmFaces();
+addEventListener('load', () => { if (!navigator.connection?.saveData) warmFaces(); });
+const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500));
 speech.voiceButton($('btn-voice'), (on) => { if (on) speech.say($('say').innerHTML, { fresh: true }); });
 $('brand-face').innerHTML = faceSVG('happy', { small: true });
 route();
+idle(() => import('./explain.js').catch(() => {})); // solved() will want it

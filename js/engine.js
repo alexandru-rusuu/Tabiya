@@ -2,6 +2,24 @@
 // Every returned score is from WHITE's point of view.
 
 const GRACE_MS = 4000; // extra time after the budget before an analysis counts as stuck
+const START_MS = 30000; // once downloaded, a worker that has not answered by now never will
+
+/**
+ * Downloads Stockfish itself (1.2 MB) once, however many workers want it: they then find it in the browser's cache.
+ * It also makes a failed download show up here; inside a worker it would only go quiet.
+ */
+const files = new Map();
+function download(url) {
+  const wasm = url.replace(/\.js$/, '.wasm');
+  if (wasm === url) return null;
+  if (!files.has(wasm)) {
+    files.set(wasm, fetch(wasm, { priority: 'low' }).then(async (r) => {
+      if (!r.ok) throw new Error(`Stockfish could not be downloaded (${r.status}).`);
+      await r.arrayBuffer();
+    }).catch((e) => { files.delete(wasm); throw e; }));
+  }
+  return files.get(wasm);
+}
 
 export class Engine {
   constructor(url) {
@@ -9,7 +27,7 @@ export class Engine {
     this.handlers = new Set();
     this.jobs = [];
     this.current = null;
-    this.spawn();
+    this.up = false; // until init() is done, analyses wait in the queue
   }
 
   spawn() {
@@ -30,9 +48,8 @@ export class Engine {
   async restart() {
     this.worker.terminate();
     this.handlers.clear();
-    this.spawn();
     try {
-      await this.init();
+      await this.start();
     } catch (e) {
       console.error(e);
     }
@@ -63,7 +80,17 @@ export class Engine {
     });
   }
 
+  /** Downloads and starts Stockfish, then works through whatever was asked meanwhile. Can be tried again if it fails. */
   async init() {
+    if (this.up) return;
+    await download(this.url);
+    await this.start();
+    this.up = true;
+    this._pump();
+  }
+
+  async start() {
+    this.spawn();
     const boot = (async () => {
       this.send('uci');
       await this.waitFor((l) => l === 'uciok');
@@ -71,7 +98,17 @@ export class Engine {
       this.send('isready');
       await this.waitFor((l) => l === 'readyok');
     })();
-    await Promise.race([boot, this.failed]);
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Stockfish did not answer.')), START_MS); });
+    try {
+      await Promise.race([boot, this.failed, late]);
+    } catch (e) {
+      this.worker.terminate();
+      this.handlers.clear();
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -96,7 +133,7 @@ export class Engine {
   }
 
   async _pump() {
-    if (this.current || this.jobs.length === 0) return;
+    if (!this.up || this.current || this.jobs.length === 0) return;
     const job = (this.current = this.jobs.shift());
     const stm = job.fen.split(' ')[1];
     const lines = new Map();

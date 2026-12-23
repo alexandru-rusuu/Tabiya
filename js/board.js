@@ -475,10 +475,11 @@ export class Board {
   /** Enter/Space on a square: same path as a click. */
   activate(sq) {
     if (this.opts.onTap?.(sq)) return;
-    if (this.selected && this.targetSqs.includes(sq)) {
+    if (this.selected && this.targetSqs.includes(this.landing(this.selected, sq))) {
       const from = this.selected;
+      const to = this.landing(from, sq);
       this.clearSelection();
-      this.opts.onMove(from, sq, { dragged: false });
+      this.opts.onMove(from, to, { dragged: false });
       return;
     }
     if (this.selected === sq) {
@@ -512,10 +513,11 @@ export class Board {
     if (!sq) return;
     this.setFocusSq(sq, false);
     if (this.opts.onTap?.(sq)) return;
-    if (this.selected && this.targetSqs.includes(sq)) {
+    if (this.selected && this.targetSqs.includes(this.landing(this.selected, sq))) {
       const from = this.selected;
+      const to = this.landing(from, sq);
       this.clearSelection();
-      this.opts.onMove(from, sq, { dragged: false });
+      this.opts.onMove(from, to, { dragged: false });
       return;
     }
     if (this.pieces[sq] && this.opts.canSelect(sq)) {
@@ -555,6 +557,15 @@ export class Board {
     }
   }
 
+  /** The king put on its own rook means castling, as people are used to from other sites. */
+  landing(from, sq) {
+    const k = this.pieces[from];
+    const r = this.pieces[sq];
+    if (k?.type !== 'k' || r?.type !== 'r' || r.color !== k.color || from[1] !== sq[1]) return sq;
+    const to = (sq > from ? 'g' : 'c') + from[1];
+    return this.targetSqs.includes(to) ? to : sq;
+  }
+
   dropDrag() {
     if (!this.drag) return;
     this.drag.ghost?.remove();
@@ -577,7 +588,7 @@ export class Board {
     this.drag = null;
     if (!d.ghost) return;
     d.ghost.remove();
-    const sq = this.squareFromPoint(e.clientX, e.clientY);
+    const sq = this.landing(d.from, this.squareFromPoint(e.clientX, e.clientY));
     if (sq && sq !== d.from && this.targetSqs.includes(sq)) {
       this.clearSelection();
       this.opts.onMove(d.from, sq, { dragged: true });

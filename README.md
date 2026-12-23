@@ -32,7 +32,7 @@ The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phras
   For every move you get what you did, what you overlooked (threats you ignored or stopped), the concrete refutation with the line and the material balance, the better move and why, plus a short lesson. If Tabiya announces a strong reply and then fails to play it, you are told so.
 - **Retry:** after a mistake the game pauses. You can try another move, see the best move (green arrow, with Tabiya's reply in red) or carry on.
 - **Hint** in two steps (first the piece, then the move), **Undo**, **Flip board**, **Copy PGN**, **Resign**.
-- **Evaluation graph** under the board: clickable, with coloured dots at the key moments. There is also a move list with the opening name (about 120 named lines).
+- **Evaluation graph** under the board: clickable, with coloured dots at the key moments. There is also a move list with the opening name (more than 500 named lines, whatever the move order).
 - **Progress and training:** finished games are kept on your device, with your accuracy over time and most common mistakes. Your mistakes, including the ones you took back, become puzzles that return at growing intervals.
 - **Voice:** a natural English voice reads the comments and the lessons. Every phrase was recorded once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, voice "Fable"), and the page fetches only the few it needs.
 - **Ask Tabiya** during a game: what the plan is, who is better and why, what you should look at. Answers are worked out from the position.
@@ -51,6 +51,16 @@ The voice is recorded ahead of time: `scripts/voice-lines.mjs` lists every phras
   - coordinates, legal-move dots, animations and sounds, each with its own switch.
 - Smooth piece animations (captured pieces fade out, a piece dropped on an illegal square slides back) and synthesised sounds (wood on wood, a heavier double knock for captures, a bell for check, marimba for the big moments).
 - Settings and the game in progress are kept in your browser (localStorage). Works on phones too: the commentary sits right under the board.
+
+## The scouting report
+
+`scout.html` takes a Lichess or Chess.com username, reads the last 20 public games and writes the page an opponent would want: the squares where pieces get lost, the opening to steer for, where the clock goes, and each moment to replay on the board. If the games are yours, the mistakes go into your practice.
+
+This is the only feature that talks to another site. The request goes from the visitor's browser straight to `lichess.org` or `api.chess.com`; nothing passes through a server of ours. The same goes for "Find my games" in the review. A PGN file works without any of it.
+
+## Chess by post
+
+`post.html` plays a whole game between two people through links. Every link carries the moves so far, so there is no account, no server and nothing stored outside the two browsers.
 
 ## Running it locally
 

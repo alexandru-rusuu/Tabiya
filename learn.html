@@ -10,8 +10,22 @@
   <meta name="theme-color" content="#17603f">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="preload" href="assets/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try { var t = JSON.parse(localStorage.getItem('tabiya.settings.v3')).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* the system decides */ }</script>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/site.css">
+  <link rel="modulepreload" href="js/learn.js">
+  <link rel="modulepreload" href="vendor/chess.js">
+  <link rel="modulepreload" href="js/board.js">
+  <link rel="modulepreload" href="js/analysis.js">
+  <link rel="modulepreload" href="js/chesslib.js">
+  <link rel="modulepreload" href="js/fx.js">
+  <link rel="modulepreload" href="js/sound.js">
+  <link rel="modulepreload" href="js/tabiya.js">
+  <link rel="modulepreload" href="js/life.js">
+  <link rel="modulepreload" href="js/speech.js">
+  <link rel="modulepreload" href="js/lessons.js">
+  <link rel="modulepreload" href="js/course.js">
+  <link rel="modulepreload" href="js/history.js">
 </head>
 <body class="learn">
   <header class="top">
@@ -21,10 +35,11 @@
       <a href="./"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
       <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
       <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
+      <a href="scout.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 5h16v14H4ZM8 9.500h4M8 13h8M15.500 8.500h1v1h-1Z"/></svg>Scout</a>
     </nav>
   </header>
   <main class="player-page">
-    <div class="board-shell" id="stage"><div id="board"></div><div id="promo" class="promo hidden"></div></div>
+    <div class="board-shell" id="stage"><div id="board" class="board"></div><div id="promo" class="promo hidden"></div></div>
     <section class="talk" id="lesson">
       <div class="run hidden" id="run"><b class="clock" id="run-clock" role="timer">3:00</b><div class="combo" id="run-combo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><b class="score" id="run-score" aria-label="Solved">0</b></div>
       <div class="topline"><p class="kicker" id="kicker"></p><button class="voice" id="btn-voice"></button></div>
@@ -35,8 +50,28 @@
       <div class="opts" id="opts"></div>
       <div class="acts" id="acts"></div>
     </section>
-    <section class="pick hidden" id="pick"></section>
+    <section class="pick hidden" id="pick"><h1>Practice</h1></section>
   </main>
+  <script>
+    // Before the scripts arrive: the board colours, the right half of the page, and the files only some addresses need.
+    (function () {
+      var $ = function (id) { return document.getElementById(id); }, h = location.hash.slice(1), s = null;
+      try { s = JSON.parse(localStorage.getItem('tabiya.settings.v3')); } catch (e) { /* defaults */ }
+      if (s && s.board) document.documentElement.dataset.board = s.board;
+      if (/^[a-h][1-8]$/.test(h)) return;
+      if (!/^(daily$|scramble|practice\/)/.test(h)) {
+        $('lesson').classList.add('hidden');
+        $('stage').classList.add('hidden');
+        $('pick').classList.remove('hidden');
+      }
+      ['js/puzzles.js'].concat(/^(daily$|scramble)/.test(h) ? 'js/games.js' : []).forEach(function (f) {
+        var l = document.createElement('link');
+        l.rel = 'modulepreload';
+        l.href = f;
+        document.head.append(l);
+      });
+    })();
+  </script>
   <div class="toast hidden" id="toast"></div>
   <script type="module" src="js/learn.js"></script>
   <script type="module" src="js/pwa.js"></script>

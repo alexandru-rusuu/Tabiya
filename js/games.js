@@ -1,6 +1,5 @@
 // The reasons to come back: the three-minute time scramble, day counting, and results you can send to a friend.
 // No server: a challenge is just a link that carries the seed, so both of you get the same positions.
-import { PUZZLES } from './puzzles.js';
 import { seeded, shuffle, today } from './course.js';
 
 export const SITE = 'https://alexandrusu.me/Tabiya/';
@@ -8,9 +7,9 @@ export const RUN_MS = 180000;
 export const SLIP_MS = 10000;
 
 /** The positions of a run, easy first. The same seed always gives the same list. */
-export function runPuzzles(seed) {
+export function runPuzzles(seed, pool) {
   const rnd = seeded(`scramble ${seed}`);
-  const mixed = shuffle(PUZZLES, rnd);
+  const mixed = shuffle(pool, rnd);
   const of = (a, b) => mixed.filter((p) => p.level >= a && p.level <= b);
   const first = [...of(1, 1).slice(0, 10), ...of(2, 2).slice(0, 12), ...of(3, 3).slice(0, 14), ...of(4, 4).slice(0, 16), ...of(5, 9)];
   const used = new Set(first);
@@ -37,7 +36,13 @@ export function streak(days, now = new Date()) {
   const at = (back) => today(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
   let n = 0;
   let sinceRest = 7;
-  for (let back = days[at(0)] ? 0 : 1; ; back++) {
+  let back = [0, 1].find((b) => days[at(b)]);
+  if (back === undefined) { // yesterday was missed: that can be the one day forgiven, as long as today is still open
+    if (!days[at(2)]) return 0;
+    back = 2;
+    sinceRest = 0;
+  }
+  for (; ; back++) {
     if (days[at(back)]) { n++; sinceRest++; } else if (n && sinceRest >= 7 && days[at(back + 1)]) sinceRest = 0;
     else break;
   }

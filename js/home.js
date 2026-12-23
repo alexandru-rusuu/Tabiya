@@ -57,7 +57,7 @@ function choose(l) {
 const LEVELS = [400, 800, 1200, 1600, 2000, 2400, 2800, 3000];
 function drawPlay() {
   let going = false;
-  let level = 1200;
+  let level = 800;
   try {
     going = !!JSON.parse(localStorage.getItem('tabiya.game.v3') || 'null')?.history?.length;
     level = JSON.parse(localStorage.getItem('tabiya.settings.v3') || 'null')?.rating || level;
@@ -118,6 +118,18 @@ function welcomeBack() {
   }
 }
 
+/** An example of the scouting map: a made-up player who keeps losing things around the king. */
+function drawSpy() {
+  const heat = { f7: 1, g7: .55, h7: .35, e6: .5, d5: .7, c6: .3, b7: .45, f6: .25, d8: .3, c3: .2 };
+  const fell = { f7: 'P', d5: 'N', e6: 'B', b7: 'R', g7: 'P' };
+  $('spy-map').innerHTML = Array.from({ length: 64 }, (_, i) => {
+    const f = i % 8;
+    const r = 8 - Math.floor(i / 8);
+    const sq = 'abcdefgh'[f] + r;
+    return `<i class="${(r + f) % 2 ? 'd' : 'l'}"${heat[sq] ? ` style="--h:${heat[sq]}"` : ''}>${fell[sq] ? `<img src="assets/pieces/cburnett/w${fell[sq]}.svg" alt="" loading="lazy">` : ''}</i>`;
+  }).join('');
+}
+
 function drawRows() {
   $('rows').innerHTML = RANKS.map(([name, sub], r) => {
     const ls = LESSONS.slice(r * 8, r * 8 + 8);
@@ -143,6 +155,7 @@ function draw() {
   chosen = null;
   drawBoard();
   drawRows();
+  drawSpy();
   const l = nextLesson(state);
   if (l) choose(l);
   else promotion();

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How would somebody beat you? · Tabiya</title>
+  <meta name="description" content="Give Tabiya a Lichess or Chess.com name and get the report an opponent would want: the squares where you lose things, the openings that go wrong, what the clock does to you. Free, no account.">
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#17603f">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try { var t = JSON.parse(localStorage.getItem('tabiya.settings.v3')).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* the system decides */ }</script>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body class="scout">
+  <header class="top">
+    <a class="brand" href="./" aria-label="Tabiya, home"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="go" href="play.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3.500a3.200 3.200 0 0 1 2 5.700c.3 3.300 1.300 5.300 3 7.300H7c1.700-2 2.700-4 3-7.300a3.200 3.200 0 0 1 2-5.700ZM5.500 20.500h13"/></svg>Play</a>
+      <a href="./"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
+      <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
+      <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
+      <a href="scout.html" aria-current="page"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 5h16v14H4ZM8 9.500h4M8 13h8M15.500 8.500h1v1h-1Z"/></svg>Scout</a>
+    </nav>
+  </header>
+  <main>
+    <section class="scout-ask" id="ask">
+      <div>
+        <h1>How would somebody beat you?</h1>
+        <p class="lead">Give me a name from Lichess or Chess.com. I read the last 20 games and write the page an opponent would want before sitting down. It works on your opponents too.</p>
+        <form id="form">
+          <div class="seg" id="site" role="group" aria-label="Where they play"><button type="button" data-v="lichess">Lichess</button><button type="button" data-v="chesscom">Chess.com</button></div>
+          <div class="name-row"><label class="sr-only" for="name">Username</label><input id="name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="Username"><button class="btn accent big" id="go">Read their games</button></div>
+          <p id="note" class="imp-note" role="status"></p>
+        </form>
+        <p class="fine">The name goes from your browser straight to that site, and only public games come back. The reading is done on this device. No account? <button class="link" id="open" type="button">Bring a PGN file</button> with many games in it.</p>
+        <input type="file" id="file" accept=".pgn,.txt,text/plain" hidden>
+        <div id="old"></div>
+      </div>
+      <div class="ask-face" id="ask-face"></div>
+    </section>
+    <section class="player-page file hidden" id="report">
+      <div class="map">
+        <div class="board-shell"><div id="board" class="board"></div></div>
+        <div class="cap" id="cap" aria-live="polite"></div>
+      </div>
+      <div class="talk">
+        <p class="kicker" id="kicker"></p>
+        <h1 id="title"></h1>
+        <div class="ticks" id="ticks" role="progressbar" aria-label="Games read"></div>
+        <ol class="plan" id="plan"></ol>
+        <div id="after"></div>
+      </div>
+    </section>
+  </main>
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="js/scout.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>

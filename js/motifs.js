@@ -72,7 +72,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   if (m.captured) {
     const matBefore = material(B, me) - material(B, opp);
     if (m.flags.includes('e')) add('enpassant', 20);
-    else if (recapture) add('recapture', 30, { piece: m.captured, sq: m.to });
+    else if (recapture) add('recapture', 30, { piece: m.captured, sq: m.to, partial: VAL[m.captured] < VAL[ctx.lastMove.captured] });
     else if (VAL[m.captured] === VAL[m.piece] && afterLossMoved > 0) {
       add('trade', 18, { piece: m.captured, sq: m.to });
       if (matBefore >= 2) add('tradeAhead', 14);
@@ -147,7 +147,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   for (const x of myLines) {
     if (beforeLines.has(key(x))) continue;
     if (x.kind === 'pin' && !meaningfulPin(x)) continue;
-    if (harmless(A, x, me)) continue;
+    if (harmless(A, x, me) || hangingLoss(A, x.by) >= 2) continue;
     if (x.kind === 'pin' && out.some((y) => y.t === 'pin' && y.pinnedSq === x.front.square)) continue;
     if (x.kind === 'pin') add('pin', x.absolute ? 30 : 22, { pinned: x.front.type, pinnedSq: x.front.square, behind: x.back.type, absolute: x.absolute, frozen: frozen(x), by: x.by });
     else if (x.back.type !== 'p' && (A.attackers(x.back.square, opp).length === 0 || VAL[x.back.type] > VAL[x.byType])) {
@@ -182,7 +182,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     for (const p of pieces(A, opp)) {
       if (p.type === 'k' || p.type === 'p') continue;
       if (!B.attackers(p.square, opp).includes(m.to)) continue;
-      if (!A.attackers(p.square, me).some((s) => s !== m.to)) continue;
+      if (!A.attackers(p.square, me).some((s) => s !== m.to) || A.attackers(p.square, opp).length) continue;
       if (hangingLoss(B, p.square) === 0 && hangingLoss(A, p.square) >= 2) {
         add('removeDefender', 30, { piece: p.type, sq: p.square });
         break;
@@ -252,7 +252,15 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   if (m.piece === 'q' && moveNo <= 7 && !m.captured && undeveloped(B, me) >= 3) add('queenEarly', 14, { neg: true });
   // same piece twice in the opening
   if (moveNo <= 10 && !m.captured && m.piece !== 'p' && m.piece !== 'k' && undeveloped(B, me) >= 2 && !out.some((x) => x.t === 'escape')) {
-    if ((ctx.myPrevMoves || []).some((pm) => pm.to === m.from)) add('samePieceTwice', 12, { neg: true, piece: m.piece });
+    // Follow the piece back through your moves to count how often it has moved already.
+    let at = m.from;
+    let times = 0;
+    for (const pm of [...(ctx.myPrevMoves || [])].reverse()) {
+      if (pm.to !== at) continue;
+      at = pm.from;
+      times++;
+    }
+    if (times) add('samePieceTwice', 12, { neg: true, piece: m.piece, again: times > 1 });
   }
   // knight on the rim
   if (m.piece === 'n' && (m.to[0] === 'a' || m.to[0] === 'h') && !m.captured) add('knightRim', 8, { neg: true });
@@ -269,7 +277,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
   // scutul regelui
   const shieldBefore = shieldPawns(B, me);
   if (m.piece === 'p' && shieldBefore.includes(m.from)) {
-    const luft = (m.to[0] === 'h' || m.to[0] === 'a') && Math.abs(rankOf(m.to) - rankOf(m.from)) === 1 && backRankWeak(B, me);
+    const luft = (m.to[0] === 'h' || m.to[0] === 'a') && Math.abs(rankOf(m.to) - rankOf(m.from)) === 1 && backRankWeak(B, me) && !backRankWeak(A, me);
     if (luft) add('luft', 10);
     else if (ph !== 'endgame') add('weakenKing', 16, { neg: true, sq: m.from });
   }
@@ -300,7 +308,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     if (p.square === m.to || p.type === 'k') continue;
     const now = hangingLoss(A, p.square);
     if (now >= (p.type === 'p' ? 1 : 2) && hangingLoss(B, p.square) === 0) {
-      add('leaves', p.type === 'p' ? 14 : 40 + VAL[p.type] * 2, { neg: true, piece: p.type, sq: p.square });
+      add('leaves', p.type === 'p' ? 14 : 40 + VAL[p.type] * 2, { neg: true, piece: p.type, sq: p.square, guarded: A.attackers(p.square, me).length > 0 });
     }
   }
   const oppHeavy = pieces(A, opp).some((p) => p.type === 'r' || p.type === 'q');
@@ -314,7 +322,7 @@ export function analyzeMove(fenBefore, moveInput, ctx = {}) {
     const df = Math.abs(fileOf(m.to) - fileOf(ok));
     const dr = Math.abs(rankOf(m.to) - rankOf(ok));
     const mid = String.fromCharCode(97 + (fileOf(m.to) + fileOf(ok)) / 2) + ((rankOf(m.to) + rankOf(ok)) / 2 + 1);
-    if (((df === 0 && dr === 2) || (dr === 0 && df === 2)) && !A.get(mid)) add('opposition', 16);
+    if (((df === 0 && dr === 2) || (dr === 0 && df === 2)) && !A.get(mid) && A.moves({ verbose: true }).every((x) => x.piece === 'k')) add('opposition', 16);
   }
   if (m.piece === 'r' && !m.captured) {
     // A rook behind a passed pawn (yours, to push it; mine, to stop it).

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess by post · Tabiya</title>
+  <meta name="description" content="Play chess with a friend by sending a link. No account, no app, no server: the whole game travels inside the link.">
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#17603f">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try { var t = JSON.parse(localStorage.getItem('tabiya.settings.v3')).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* the system decides */ }</script>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body class="scout post">
+  <header class="top">
+    <a class="brand" href="./" aria-label="Tabiya, home"><span class="mark" id="brand-face"></span><span>Tabiya</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="go" href="play.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3.500a3.200 3.200 0 0 1 2 5.700c.3 3.300 1.300 5.300 3 7.300H7c1.700-2 2.700-4 3-7.300a3.200 3.200 0 0 1 2-5.700ZM5.500 20.500h13"/></svg>Play</a>
+      <a href="./"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
+      <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
+      <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
+      <a href="scout.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 5h16v14H4ZM8 9.500h4M8 13h8M15.500 8.500h1v1h-1Z"/></svg>Scout</a>
+    </nav>
+  </header>
+  <main>
+    <section class="scout-ask hidden" id="desk">
+      <div>
+        <h1>Chess by post.</h1>
+        <p class="lead">Play a friend with nothing but a link. Make a move, send the card, wait for one back. No account on either side: the whole game travels inside the link.</p>
+        <p class="show-acts"><button class="btn accent big" id="start-w">Start with White</button><button class="btn big" id="start-b">Let them start</button></p>
+        <div id="games"></div>
+      </div>
+      <div class="ask-face" id="desk-face"></div>
+    </section>
+    <section class="player-page file hidden" id="card">
+      <div class="map"><div class="board-shell"><div id="board" class="board"></div><div id="promo" class="promo hidden"></div></div></div>
+      <div class="talk">
+        <p class="kicker" id="kicker"></p>
+        <h1 id="title"></h1>
+        <div class="postcard" id="postcard">
+          <div class="msg-side"><p id="msg"></p><label class="sr-only" for="write">A line to your friend</label><textarea id="write" rows="4" maxlength="140" placeholder="Write a line (or don't)"></textarea></div>
+          <div class="addr-side"><span class="stamp" id="stamp" aria-hidden="true"></span><label for="from">From</label><input id="from" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname"><p id="to"></p></div>
+        </div>
+        <div class="acts" id="acts"></div>
+        <p class="moves" id="moves"></p>
+      </div>
+    </section>
+  </main>
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="js/post.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>

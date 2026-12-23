@@ -145,7 +145,7 @@ describe('explainUserMove', () => {
     const t = plain(html);
     assert.match(t, /^Nc7\+! /);
     assert.match(t, /You fork: you attack my king and my rook on a8 at the same time\./);
-    assert.match(t, /It was the only good move: Ke2, for example, would have left you roughly equal, and now you are much better\./);
+    assert.match(t, /only good move[:,].*Ke2, for example, would have left you roughly equal, and now you are much better\./);
   });
 
   test('good move with a lesson about the queen coming out early', () => {
@@ -219,6 +219,97 @@ describe('explainUserMove', () => {
     const t = plain(html);
     assert.match(t, /Good job stopping my threat: Rxe3\+, which wins a knight\./);
     assert.match(t, /Now you threaten Nxe5, which wins a bishop\./);
+  });
+});
+
+describe('no false praise, no false claims', () => {
+  const FORCED = '6rr/6pk/b5Pp/4q3/8/8/P4KPP/Rn5R b - - 0 22';
+  test('a forced capture says it was forced', () => {
+    const p = played(FORCED, 'Kxg6');
+    const flipped = p.fenAfter.replace(' w ', ' b ');
+    for (const cls of ['best', 'brilliant']) {
+      const { html, mood } = explainUserMove({
+        ...p, cls, ctx: { lastMove: { from: 'f5', to: 'g6', piece: 'p', captured: 'n', color: 'w' } }, voice: VOICES[0],
+        pre: { lines: [L(['h7g6', 'a1b1'], { cp: -660 })] },
+        postLine: L(['a1b1', 'a6d3', 'b1b2', 'e5d4', 'f2g3'], { cp: -660 }), postScore: { cp: -660 },
+        newThreat: { fen: flipped, line: L(['e5a1', 'h1b1'], { cp: -1100 }) },
+      });
+      show('forced', html);
+      assertCleanText(html, 'forced');
+      const t = plain(html);
+      assert.match(t, /^Kxg6: it was the only legal move\. You take my pawn on g6, and you get out of check by moving the king\./);
+      assert.doesNotMatch(t, /material back|sacrifice|giving material|threaten|best move/i);
+      assert.equal(mood, 'neutral');
+    }
+  });
+  const threatText = (fen, san, reply, threat) => {
+    const p = played(fen, san);
+    const parts = p.fenAfter.split(' ');
+    parts[1] = p.color;
+    return plain(explainUserMove({
+      ...p, cls: 'best', ctx: {}, voice: VOICES[1], pre: { lines: [L([p.move.from + p.move.to], { cp: 0 })] },
+      postLine: L([reply], { cp: 0 }), postScore: { cp: 0 }, newThreat: { fen: parts.join(' '), line: L([threat], { cp: 500 }) },
+    }).html);
+  };
+  test('a threat that my capture removes is not announced', () => {
+    // Rd1 hits the rook on d8, but that rook simply takes yours.
+    assert.doesNotMatch(threatText('3r2k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 'Rd1', 'd8d1', 'd1d8'), /threaten/);
+  });
+  test('a threat you already had is not new', () => {
+    assert.doesNotMatch(threatText('4k3/8/8/3r4/8/4N3/P7/4K3 w - - 0 1', 'a3', 'd5d8', 'e3d5'), /threaten/);
+  });
+  test('the move you just passed over is not a new threat', () => {
+    const fen = 'rnbqkb1r/ppppp1pp/5p1n/8/P7/3P4/1PP1PPPP/RNBQKBNR w KQkq - 0 3';
+    const p = played(fen, 'e4');
+    const t = plain(explainUserMove({
+      ...p, cls: 'miss', ctx: {}, voice: VOICES[1], pre: { lines: [L(['c1h6', 'g7h6', 'e2e4'], { cp: 210 })] },
+      postLine: L(['h6f7', 'd3d4'], { cp: 60 }), postScore: { cp: 60 },
+      newThreat: { fen: p.fenAfter.replace(' b ', ' w '), line: L(['c1h6', 'e7e6'], { cp: 300 }) },
+    }).html);
+    assert.match(t, /You could have played Bxh6/);
+    assert.doesNotMatch(t, /Now you threaten/);
+  });
+  test('a real threat still is', () => {
+    assert.match(threatText('4k3/8/8/3r4/8/8/P5N1/4K3 w - - 0 1', 'Ne3', 'd5d8', 'e3d5'), /Now you threaten Nxd5, which wins a rook\./);
+  });
+  test('taking a pawn for a knight is not winning the material back', () => {
+    const { motifs } = analyzeMove(FORCED, 'Kxg6', { lastMove: { captured: 'n', to: 'g6' } });
+    assert.doesNotMatch(motifsText(motifs, 'you'), /material back/);
+    assert.match(motifsText(analyzeMove(FORCED, 'Kxg6', { lastMove: { captured: 'p', to: 'g6' } }).motifs, 'you'), /win the material back/);
+  });
+  test('a slower mate is not called just as fast', () => {
+    const p = played('7k/8/5K2/8/8/8/8/R7 w - - 0 1', 'Ra7');
+    const text = (nowMate) => plain(explainUserMove({
+      ...p, cls: 'excellent', ctx: {}, voice: VOICES[1], pre: { lines: [L(['f6f7'], { mate: 2 })] },
+      postLine: L(['h8g8'], { mate: nowMate }), postScore: { mate: nowMate },
+    }).html);
+    assert.match(text(1), /Both moves mate/);
+    assert.match(text(2), /was quicker \(mate in 2\), but your move keeps a forced mate in 3\./);
+  });
+  test('the same thing is not said twice', () => {
+    const p = played(START, 'a3');
+    const say = (cls, line, after = -40) => plain(explainUserMove({
+      ...p, cls, ctx: {}, voice: { say: () => line }, pre: { lines: [L(['e2e4', 'e7e5'], { cp: 40 }), L(['a2a3'], { cp: after })] },
+      second: L(['h2h4'], { cp: -300 }), postLine: L(['e7e5'], { cp: after }), postScore: { cp: after },
+    }).html);
+    assert.match(say('inaccuracy', 'A small inaccuracy.'), /^a3\?! is an inaccuracy\. You don't lose/);
+    assert.doesNotMatch(say('blunder', 'That is a serious error.'), /serious error/);
+    assert.match(say('mistake', 'That gives me a chance.'), /is a mistake\. That gives me a chance\./);
+    assert.equal(say('great', 'The only good move, and you found it!').match(/only good move/g).length, 1);
+    assert.equal(say('great', 'Excellent find!').match(/only good move/g).length, 1);
+    assert.doesNotMatch(say('excellent', 'very good.', 38), /slightly preferred|negligible/);
+    assert.match(say('excellent', 'very good.', 20), /The engine slightly preferred e4\./);
+  });
+  test('a piece on its third trip is not on its second', () => {
+    const c = new Chess();
+    for (const s of ['e4', 'e5', 'Qh5', 'Nc6', 'Qf3', 'Nf6']) c.move(s);
+    const mine = c.history({ verbose: true }).filter((m) => m.color === 'w');
+    const say = (n) => motifsText(analyzeMove(c.fen(), 'Qg3', { myPrevMoves: mine.slice(-n) }).motifs.filter((x) => x.t === 'samePieceTwice'), 'you', { neg: true });
+    assert.match(say(1), /a second time in the opening/);
+    assert.match(say(2), /yet again in the opening/);
+  });
+  test('an attacked piece that is protected is not "undefended"', () => {
+    assert.equal(motifsText([{ t: 'leaves', w: 40, neg: true, piece: 'n', sq: 'e5', guarded: true }], 'you', { neg: true }), 'you leave your knight hanging on e5');
   });
 });
 

@@ -27,7 +27,8 @@ What can it do from there?|There is a mate!|Look for a tactic.|You can win mater
 You are in check, so that comes first: move the king, block, or take the piece that gives it.|Deal with that, or make a bigger threat.|Nothing that wins something right away. A quiet moment: use it to improve your worst piece.
 Make it hard for me.|You are winning.|You are better.|It is about even.|I am better.|I am winning, but games turn around all the time.|Material is level.|You have more pieces in play.|I have more pieces in play.|Your king is the one already tucked away.|My king is the one already tucked away.|You have more passed pawns.|I have more passed pawns.
 One thing only: getting out of check. Look at all three ways, moving, blocking and taking.|Something of mine is not properly protected. Find it before you do anything else.|Bring the king and a rook behind it.|Your passed pawn is the plan.
-Your king is still at home. In an ending it is a fighting piece, so walk it to the middle.|Look at the pawns: where do you have more of them than I do? That is where a passed pawn comes from.|One of your knights or bishops is still at home. Bring it out.|Your king is still in the middle. Castling soon is a good idea.|A rook would like it there.|The pawns around my king have moved. That is worth aiming at.|Nothing is burning. Find the piece of yours that does the least and give it a better square.`.split(/[|\n]/);
+Your king is still at home. In an ending it is a fighting piece, so walk it to the middle.|Look at the pawns: where do you have more of them than I do? That is where a passed pawn comes from.|One of your knights or bishops is still at home. Bring it out.|Your king is still in the middle. Castling soon is a good idea.|A rook would like it there.|The pawns around my king have moved. That is worth aiming at.|Nothing is burning. Find the piece of yours that does the least and give it a better square.
+There is something concrete here.|There is a forced mate here.|Look at every check and every capture before anything else.|It starts with a quiet move, not with a check or a capture.`.split(/[|\n]/);
 
 export function allLines() {
   const out = new Set();
@@ -66,11 +67,13 @@ export function allLines() {
   for (const t of 'stalemate insufficient repetition enpassant tradeAhead tradeBehind givePair doubleCheck check opposition loseCastle loseCastleSide kingActive fianchetto center centerFight queenEarly knightRim openFile semiOpenFile seventh luft weakenKing createPassed pushPassed doubled isolated oppDoubled activate passive backRank mate'.split(' ')) say({ t, sq, file: 'e' });
   for (const how of ['king', 'captureChecker', 'block']) say({ t: 'escapeCheck', how });
   for (const side of ['kingside', 'queenside']) say({ t: 'castle', side });
+  add('It was the only legal move.');
   for (const whose of ['own', 'opp']) say({ t: 'rookBehind', whose });
   for (const x of [{ ahead: 1 }, { behind: 1 }, {}]) say({ t: 'oppBishops', ...x });
   say({ t: 'outpost', sq });
   for (const piece of P) {
     for (const t of ['recapture', 'trade', 'capture', 'discoveredCheck', 'attack', 'trap', 'desperado', 'removeDefender', 'escape', 'defend', 'develop', 'centralize', 'samePieceTwice', 'hangs', 'leaves']) say({ t, piece, sq });
+    say({ t: 'samePieceTwice', piece, sq, again: true });
     say({ t: 'hitPinned', piece, sq, absolute: true });
     say({ t: 'promote', piece });
     say({ t: 'promote', piece, under: true });

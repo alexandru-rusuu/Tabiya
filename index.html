@@ -10,6 +10,7 @@
   <meta name="theme-color" content="#17603f">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="preload" href="assets/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try { var t = JSON.parse(localStorage.getItem('tabiya.settings.v3')).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* the system decides */ }</script>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/site.css">
   <meta property="og:title" content="Tabiya: learn chess, one square at a time">
@@ -28,6 +29,7 @@
       <a href="./" aria-current="page"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 4h16v16H4ZM12 4v16M4 12h16"/></svg>Lessons</a>
       <a href="learn.html#practice"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg>Practice</a>
       <a id="nav-review" href="play.html?review"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Review</a>
+      <a href="scout.html"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 5h16v14H4ZM8 9.500h4M8 13h8M15.500 8.500h1v1h-1Z"/></svg>Scout</a>
     </nav>
   </header>
   <main>
@@ -73,8 +75,19 @@
       <div class="steps" id="steps"></div>
     </section>
 
+    <section class="spy" aria-labelledby="spy-h">
+      <div>
+        <h2 id="spy-h">How would somebody beat you?</h2>
+        <p>Give me your Lichess or Chess.com name. I read your last 20 games and write the page your opponent would want: where you lose things, which opening to give you, what happens when your clock runs low.</p>
+        <p class="show-acts"><a class="btn big sun" href="scout.html">Show me</a></p>
+        <p class="fine">It also works on the person you play tomorrow.</p>
+      </div>
+      <div class="spy-map" id="spy-map" aria-hidden="true"></div>
+    </section>
+
     <section class="odd" aria-labelledby="odd-h">
       <h2 id="odd-h">Odd things to try</h2>
+      <a href="post.html"><b>Chess by post</b><span>Play a friend with nothing but a link. Move, write a line, send the card. Neither of you needs an account.</span></a>
       <a href="play.html"><b>Switch chairs</b><span>You blundered? Walk around the board, sit in the other chair and punish it yourself. It's in the review, on every mistake.</span></a>
       <a href="play.html?mind"><b>Read my mind</b><span>Before a reply that matters, I stop and you play it for me. Seeing what the other side wants is half of chess.</span></a>
       <a href="play.html"><b>What am I worth?</b><span>After each game I guess your rating, tell you how unsure I am, and what it would have been without your worst move.</span></a>
@@ -100,14 +113,14 @@
 
     <section class="honest">
       <h2>What it costs</h2>
-      <p>Nothing. There is no paid version, no ads, no account and no daily limit on anything, because there is no server doing anything: the lessons, the puzzles and Stockfish itself run on your own device. After the first visit it works without internet too.</p>
+      <p>Nothing. There is no paid version, no ads, no account and no daily limit on anything, because there is no server doing anything: the lessons, the puzzles and Stockfish itself run on your own device. After the first visit it works without internet too. One thing does ask somebody else: when you type a Lichess or Chess.com name, your browser fetches the public games straight from there.</p>
       <p>That also means your progress lives in this browser and nowhere else. To move it to another device, save it to a file and open it there.</p>
       <p class="move"><button class="btn" id="save">Save my progress</button> <button class="btn" id="open">Open a saved file</button><input type="file" id="file" accept="application/json,.json" hidden> <span id="moved" role="status"></span></p>
     </section>
   </main>
   <footer class="foot">
     <p>Tabiya is the old Arabic word for a starting position. It is also the name of the pawn.</p>
-    <p><a href="https://github.com/alexandru-rusuu/Tabiya">Source code</a> (GPL) · Engine: <a href="https://stockfishchess.org">Stockfish</a> · Pieces by Colin M.L. Burnett · Voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a>, a synthetic voice</p>
+    <p><a href="https://github.com/alexandru-rusuu/Tabiya">Source code</a> (GPL) · Engine: <a href="https://stockfishchess.org">Stockfish</a> · Pieces by Colin M.L. Burnett · Voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a>, a synthetic voice · My portrait was painted by an <a href="https://github.com/alexandru-rusuu/Tabiya/blob/main/assets/tabiya/README.md">open image model</a></p>
   </footer>
   <div class="toast hidden" id="toast"></div>
   <script type="module" src="js/home.js"></script>

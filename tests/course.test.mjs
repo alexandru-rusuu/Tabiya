@@ -50,6 +50,19 @@ describe('puzzles', () => {
       if (p.mate) assert.ok(c.isCheckmate(), p.fen);
     }
   });
+  test('themes say what the first move does', () => {
+    for (const p of PUZZLES) {
+      const c = new Chess(p.fen);
+      const m = c.move({ from: p.line[0].slice(0, 2), to: p.line[0].slice(2, 4), promotion: p.line[0][4] });
+      const has = (k) => p.themes.includes(k);
+      if (p.mate) assert.ok(has(`mate${p.mate}`) && p.line.length === 2 * p.mate - 1, p.fen);
+      if (has('free')) assert.ok('nbrq'.includes(m.captured) && !c.attackers(m.to, c.turn()).length, p.fen);
+      if (has('exchange')) assert.ok(m.captured, p.fen);
+      if (has('nfork')) assert.equal(m.piece, 'n', p.fen);
+      if (has('fork')) assert.notEqual(m.piece, 'n', p.fen);
+      if (has('quiet')) assert.ok(!m.captured, p.fen);
+    }
+  });
   test('no duplicates, and every listed theme is used', () => {
     assert.equal(new Set(PUZZLES.map((p) => p.fen)).size, PUZZLES.length);
     for (const [k] of THEMES) assert.ok(PUZZLES.some((p) => p.themes.includes(k)), k);
@@ -97,9 +110,9 @@ describe('reasons to come back', () => {
   const on = (...list) => Object.fromEntries(list.map((d) => [`2026-12-${String(d).padStart(2, '0')}`, 1]));
   const now = new Date(2026, 11, 22, 9);
   test('a challenge link gives both players the same positions, easy ones first', () => {
-    const a = games.runPuzzles('k3f9a');
-    assert.deepEqual(a, games.runPuzzles('k3f9a'));
-    assert.notDeepEqual(a.slice(0, 10), games.runPuzzles('k3f9b').slice(0, 10));
+    const a = games.runPuzzles('k3f9a', PUZZLES);
+    assert.deepEqual(a, games.runPuzzles('k3f9a', PUZZLES));
+    assert.notDeepEqual(a.slice(0, 10), games.runPuzzles('k3f9b', PUZZLES).slice(0, 10));
     assert.equal(new Set(a).size, PUZZLES.length);
     for (let i = 1; i < 52; i++) assert.ok(a[i].level >= a[i - 1].level);
     assert.deepEqual(games.readChallenge('scramble/k3f9a/17'), { seed: 'k3f9a', beat: 17 });

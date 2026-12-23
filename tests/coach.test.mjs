@@ -24,9 +24,9 @@ describe('voice', () => {
     assert.deepEqual(sayMove('Rad1'), ['Rook to d1.']);
   });
   test('a comment becomes short phrases, without small print, lines or numbers', () => {
-    const { said, missing } = heard('<p><b>Ba3??</b> is a blunder. That is a serious error.</p><p>You leave your bishop hanging on a3. The strongest reply is <b>Nxa3</b> (I take your bishop on a3), and you lose a bishop.</p><p class="muted">12. Qh5 g6 (+0.5 → -0.4)</p>');
+    const { said, missing } = heard('<p><b>Ba3??</b> is a blunder. That is the chance I was waiting for.</p><p>You leave your bishop hanging on a3. The strongest reply is <b>Nxa3</b> (I take your bishop on a3), and you lose a bishop.</p><p class="muted">12. Qh5 g6 (+0.5 → -0.4)</p>');
     assert.deepEqual(missing, []);
-    assert.deepEqual(said, ['Bishop to a3.', 'That is a blunder.', 'That is a serious error.', 'You leave your bishop hanging.', 'The strongest reply?', 'Knight takes a3.', 'I take your bishop.', 'You lose a bishop.']);
+    assert.deepEqual(said, ['Bishop to a3.', 'That is a blunder.', 'That is the chance I was waiting for.', 'You leave your bishop hanging.', 'The strongest reply?', 'Knight takes a3.', 'I take your bishop.', 'You lose a bishop.']);
   });
   test('a move on its own is read too', () => {
     assert.deepEqual(heard('<p><b>Qxd4+!</b></p>'), { said: ['Queen takes d4.', 'Check.'], missing: [] });

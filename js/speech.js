@@ -1,6 +1,4 @@
 // Plays Tabiya's recorded voice: short clips from assets/voice, fetched only when they are needed.
-import { script, clipId } from './spoken.js';
-import { VOICE } from './voice-index.js';
 
 const KEY = 'tabiya.voice.v1';
 const GAP = 0.14; // seconds of breath between phrases
@@ -14,12 +12,16 @@ let tail = Promise.resolve();
 let playing = null;
 const ready = new Map(); // clip id -> promise of its audio
 
+// The list of clips and the rules for finding them are only loaded for people who listen.
+let words = null;
+const loadWords = () => (words ||= Promise.all([import('./spoken.js'), import('./voice-index.js')]).then(([s, v]) => ({ ...s, ...v })).catch((e) => { words = null; throw e; }));
+if (canSpeak && on) loadWords().catch(() => {});
+
 const wake = () => { ctx ||= new Ctx(); if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return ctx; };
 // Browsers only allow sound after a tap or a key, so the first one after loading opens the way.
 if (canSpeak) for (const ev of ['pointerup', 'keydown']) addEventListener(ev, () => { if (on) wake(); }, { passive: true });
 
-function clip(text) {
-  const id = clipId(text);
+function clip(id) {
   if (!ready.has(id)) {
     if (ready.size > 120) ready.delete(ready.keys().next().value);
     ready.set(id, fetch(`assets/voice/${id}.mp3`).then((r) => { if (!r.ok) throw new Error(`No clip ${id}`); return r.arrayBuffer(); })
@@ -32,8 +34,7 @@ function clip(text) {
 export function setVoice(v) {
   on = !!v;
   try { localStorage.setItem(KEY, String(on)); } catch { /* private window: lasts until the page closes */ }
-  if (on) wake();
-  else hush();
+  if (on) { wake(); loadWords().catch(() => {}); } else hush();
 }
 export function hush() {
   turn++;
@@ -46,10 +47,13 @@ export function hush() {
 export function say(html, { fresh = false } = {}) {
   if (!canSpeak || !on) return;
   if (fresh) hush();
-  const lines = script(html, (t) => VOICE.has(clipId(t)), (t) => globalThis.tabiyaUnsaid?.push(t));
   const mine = turn;
-  const clips = lines.map(clip); // all requested at once, played in order
-  tail = clips.reduce((before, c) => before.then(() => c).then((buf) => (buf && mine === turn ? play(buf) : null)), tail);
+  loadWords().then(({ script, clipId, VOICE }) => {
+    if (mine !== turn) return;
+    const lines = script(html, (t) => VOICE.has(clipId(t)), (t) => globalThis.tabiyaUnsaid?.push(t));
+    const clips = lines.map((t) => clip(clipId(t))); // all requested at once, played in order
+    tail = clips.reduce((before, c) => before.then(() => c).then((buf) => (buf && mine === turn ? play(buf) : null)), tail);
+  }).catch(() => {}); // offline before the voice was ever used: silence is fine
 }
 function play(buf) {
   return new Promise((done) => {
